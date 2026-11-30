@@ -15,7 +15,7 @@ const { generateRandomSpanId, generateRandomTraceId } = require('../../src/traci
 
 function initSpanBuffer(config, downstreamConnection) {
   dispatcher.init(config, downstreamConnection);
-  spanBuffer.init(config, downstreamConnection);
+  spanBuffer.init(config);
 }
 
 describe('tracing/spanBuffer', () => {
@@ -32,7 +32,8 @@ describe('tracing/spanBuffer', () => {
       sinon.spy(global, 'setTimeout');
 
       downstreamConnectionStub = {
-        sendSpans: sinon.stub()
+        sendSpans: sinon.stub(),
+        sendMetrics: sinon.stub()
       };
 
       initSpanBuffer(
@@ -119,7 +120,8 @@ describe('tracing/spanBuffer', () => {
       sinon.spy(global, 'setTimeout');
 
       downstreamConnectionStub = {
-        sendSpans: sinon.stub()
+        sendSpans: sinon.stub(),
+        sendMetrics: sinon.stub()
       };
 
       initSpanBuffer(
@@ -238,7 +240,8 @@ describe('tracing/spanBuffer', () => {
           },
           {
             /* downstreamConnection */
-            sendSpans: function () {}
+            sendSpans: function () {},
+            sendMetrics: function () {}
           }
         );
         spanBuffer.addBatchableSpanName('batchable');
@@ -593,7 +596,8 @@ describe('tracing/spanBuffer', () => {
           },
           {
             /* downstreamConnection */
-            sendSpans: function () {}
+            sendSpans: function () {},
+            sendMetrics: function () {}
           }
         );
 
@@ -621,7 +625,8 @@ describe('tracing/spanBuffer', () => {
       describe('when OTLP is disabled', () => {
         before(() => {
           downstreamConnectionStub = {
-            sendSpans: sinon.stub()
+            sendSpans: sinon.stub(),
+            sendMetrics: sinon.stub()
           };
 
           initSpanBuffer(
@@ -691,7 +696,8 @@ describe('tracing/spanBuffer', () => {
       describe('when OTLP is enabled', () => {
         before(() => {
           downstreamConnectionStub = {
-            sendSpans: sinon.stub()
+            sendSpans: sinon.stub(),
+            sendMetrics: sinon.stub()
           };
 
           initSpanBuffer(

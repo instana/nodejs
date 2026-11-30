@@ -18,8 +18,6 @@ let transmissionsSinceLastFullDataEmit = 0;
 
 /** @type {import('./')} */
 let metrics;
-/** @type {import('../agentConnection')} */
-let downstreamConnection;
 /** @type {(requests: Array.<import('../agent/requestHandler').AnnounceRequest>) => void} */
 let onSuccess;
 /** @type {() => void} */
@@ -43,14 +41,12 @@ exports.init = function init(config) {
 /**
  * TODO: Consider using an options object
  * @param {import('./')} _metrics
- * @param {import('../agentConnection')} _downstreamConnection
  * @param {(requests: Array.<import('../agent/requestHandler').AnnounceRequest>) => void} _onSuccess
  * @param {() => void} _onError
  * @returns
  */
-exports.activate = function activate(_metrics, _downstreamConnection, _onSuccess, _onError) {
+exports.activate = function activate(_metrics, _onSuccess, _onError) {
   metrics = _metrics;
-  downstreamConnection = _downstreamConnection;
   onSuccess = _onSuccess;
   onError = _onError;
 
@@ -64,18 +60,6 @@ exports.activate = function activate(_metrics, _downstreamConnection, _onSuccess
   }
   if (typeof metrics.gatherData !== 'function') {
     logger.error('metrics.gatherData is not a function.');
-    return;
-  }
-  if (!downstreamConnection) {
-    logger.error('No downstreamConnection has been set.');
-    return;
-  }
-  if (!downstreamConnection.sendMetrics) {
-    logger.error('Configured downstreamConnection has no attribute "sendMetrics".');
-    return;
-  }
-  if (typeof downstreamConnection.sendMetrics !== 'function') {
-    logger.error('downstreamConnection.sendMetrics is not a function.');
     return;
   }
 

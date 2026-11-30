@@ -121,7 +121,6 @@ function enter(_ctx) {
     requestHandler.activate();
     transmissionCycle.activate(
       metrics,
-      agentConnection,
       /**
        * @param {Array.<import('../agent/requestHandler').AnnounceRequest>} requests
        */

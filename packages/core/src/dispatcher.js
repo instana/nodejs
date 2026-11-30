@@ -28,7 +28,7 @@ const otlpTransformer = require('./otlpTransformer');
 
 /** @type {import('./core').GenericLogger} */
 let logger;
-/** @type {import('.').DownstreamConnection & { sendMetrics?: Function }} */
+/** @type {import('.').DownstreamConnection} */
 let connection;
 /** @type {Format} */
 let format;
@@ -151,9 +151,32 @@ function configure(config) {
  */
 exports.init = function init(config, downstreamConnection) {
   logger = config.logger;
-  connection = downstreamConnection;
+  connection = null;
   otlpTransformer.init(config);
   configure(config);
+
+  if (!downstreamConnection) {
+    logger.error('No downstreamConnection has been set.');
+    return;
+  }
+  if (!downstreamConnection.sendSpans) {
+    logger.error('Configured downstreamConnection has no attribute "sendSpans".');
+    return;
+  }
+  if (typeof downstreamConnection.sendSpans !== 'function') {
+    logger.error('downstreamConnection.sendSpans is not a function.');
+    return;
+  }
+  if (!downstreamConnection.sendMetrics) {
+    logger.error('Configured downstreamConnection has no attribute "sendMetrics".');
+    return;
+  }
+  if (typeof downstreamConnection.sendMetrics !== 'function') {
+    logger.error('downstreamConnection.sendMetrics is not a function.');
+    return;
+  }
+
+  connection = downstreamConnection;
 };
 
 /**
@@ -170,6 +193,10 @@ exports.activate = function activate(config) {
  * @param {ExportCallback} cb
  */
 exports.exportSpans = function exportSpans(spans, cb) {
+  if (!connection) {
+    return cb(new Error('No valid downstreamConnection available to export spans.'), spans);
+  }
+
   format.exportSpans(spans, cb);
 };
 
@@ -186,5 +213,9 @@ exports.transformSpans = function transformSpans(spans) {
  * @param {(...args: *) => *} cb
  */
 exports.exportMetrics = function exportMetrics(payload, cb) {
+  if (!connection) {
+    return cb(new Error('No valid downstreamConnection available to export metrics.'));
+  }
+
   format.exportMetrics(payload, cb);
 };

@@ -14,8 +14,6 @@ let logger;
 /** @type {Array.<string>} */
 const batchableSpanNames = [];
 
-/** @type {import('..').DownstreamConnection} */
-let downstreamConnection = null;
 let isActive = false;
 /** @type {number} */
 let activatedAt = null;
@@ -79,12 +77,10 @@ const batchingBuckets = new Map();
 
 /**
  * @param {import('../config').InstanaConfig} config
- * @param {import('..').DownstreamConnection} _downstreamConnection
  */
-exports.init = function init(config, _downstreamConnection) {
+exports.init = function init(config) {
   logger = config.logger;
 
-  downstreamConnection = _downstreamConnection;
   maxBufferedSpans = config.tracing.maxBufferedSpans;
   forceTransmissionStartingAt = config.tracing.forceTransmissionStartingAt;
   transmissionDelay = config.tracing.transmissionDelay;
@@ -106,19 +102,6 @@ exports.init = function init(config, _downstreamConnection) {
  * @param {import('../config').InstanaConfig} _config
  */
 exports.activate = function activate(_config) {
-  if (!downstreamConnection) {
-    logger.error('No downstreamConnection has been set.');
-    return;
-  }
-  if (!downstreamConnection.sendSpans) {
-    logger.error('Configured downstreamConnection has no attribute "sendSpans".');
-    return;
-  }
-  if (typeof downstreamConnection.sendSpans !== 'function') {
-    logger.error('downstreamConnection.sendSpans is not a function.');
-    return;
-  }
-
   batchingEnabled = _config.tracing.spanBatchingEnabled;
 
   isActive = true;

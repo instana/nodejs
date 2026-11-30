@@ -40,6 +40,7 @@ const dispatcher = require('./dispatcher');
  * @typedef {Object} DownstreamConnection
  * @property {(spans: *, cb: Function, target?: import('./dispatcher').ExportTarget) => void} sendSpans
  * @property {(logs: *, cb: Function, target?: import('./dispatcher').ExportTarget) => void} [sendLogs]
+ * @property {(metrics: *, cb: Function, target?: import('./dispatcher').ExportTarget) => void} sendMetrics
  * @property {(eventData: Event, cb: (...args: *) => *) => void} sendEvent
  */
 
@@ -84,7 +85,7 @@ function init(config, downstreamConnection, processIdentityProvider) {
   util.hasThePackageBeenInitializedTooLate.activate();
   secrets.init(config);
   dispatcher.init(config, downstreamConnection);
-  tracing.init(config, downstreamConnection, processIdentityProvider);
+  tracing.init(config, processIdentityProvider);
 }
 
 module.exports = {
