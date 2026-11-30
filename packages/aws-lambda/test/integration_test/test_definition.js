@@ -1301,7 +1301,7 @@ function registerTests(handlerDefinitionPath, reduced) {
   });
 
   describeOrSkipIfReduced(reduced)('when the extension is used but not available', function () {
-    // In this test, backend_connector will make the heartbeat request to the Lambda extension, which will be
+    // In this test, backendConnection will make the heartbeat request to the Lambda extension, which will be
     // unsuccessful, then it will fall back to sending data directly to the back end.
     const env = prelude.bind(this)({
       handlerDefinitionPath,

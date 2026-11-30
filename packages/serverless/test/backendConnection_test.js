@@ -6,7 +6,7 @@
 
 const expect = require('chai').expect;
 const sinon = require('sinon');
-const backendConnector = require('../src/backend_connector');
+const backendConnector = require('../src/backendConnection');
 const uninstrumentedHttp = require('../src/uninstrumentedHttp');
 const testConfig = require('@_local/core/test/config');
 const delay = require('@_local/core/test/test_util/delay');
