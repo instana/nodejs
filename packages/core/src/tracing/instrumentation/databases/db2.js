@@ -337,11 +337,21 @@ function instrumentQueryHelper(ctx, originalArgs, originalFunction, stmt, isAsyn
 
 function instrumentExecuteHelper(ctx, originalArgs, stmtObject, prepareCallParentSpan) {
   let rememberedParentSpan;
+  // The exit span of the most recent execute call on this statement.
+  let lastExecuteSpan;
 
   const canTrace = () => {
     // cls.getCurrentSpan()  : exists if prepare is called outside of the http context
     // prepareCallParentSpan : exists if prepare call is called inside of the http context
-    const parentSpan = cls.getCurrentSpan() || prepareCallParentSpan;
+    let parentSpan = cls.getCurrentSpan() || prepareCallParentSpan;
+
+    // CASE: ibm_db >= 4.1.1 runs native callbacks in the async context of `execute`. If call  `execute` again inside
+    //       that callback without having closed the first result, our own still open
+    //       exit span of the previous execute is the current span. It is not a foreign exit span, so we
+    //       fall back to the entry span as parent.
+    if (parentSpan && parentSpan === lastExecuteSpan) {
+      parentSpan = cls.getCurrentEntrySpan() || prepareCallParentSpan;
+    }
 
     // CASE: There can be only one exit span, skip
     if (constants.isExitSpan(parentSpan)) {
@@ -387,6 +397,7 @@ function instrumentExecuteHelper(ctx, originalArgs, stmtObject, prepareCallParen
       }
 
       const span = createSpan(originalArgs[0], instrumentExecuteHelper, ctx._instanaConnectionString);
+      lastExecuteSpan = span;
 
       // NOTE: returns row count
       try {
@@ -411,6 +422,7 @@ function instrumentExecuteHelper(ctx, originalArgs, stmtObject, prepareCallParen
       }
 
       const span = createSpan(originalArgs[0], instrumentExecuteHelper, ctx._instanaConnectionString);
+      lastExecuteSpan = span;
 
       const args = arguments;
       const origCallbackIndex =
@@ -455,6 +467,7 @@ function instrumentExecuteHelper(ctx, originalArgs, stmtObject, prepareCallParen
 
       // NOTE: start one span per execute!
       const span = createSpan(originalArgs[0], instrumentExecuteHelper, ctx._instanaConnectionString);
+      lastExecuteSpan = span;
 
       const result = originalExecuteSync.apply(this, arguments);
       finishSpan(ctx, result, span);
@@ -472,6 +485,7 @@ function instrumentExecuteHelper(ctx, originalArgs, stmtObject, prepareCallParen
 
       // NOTE: start one span per execute!
       const span = createSpan(originalArgs[0], instrumentExecuteHelper, ctx._instanaConnectionString);
+      lastExecuteSpan = span;
 
       const args = arguments;
       const origCallbackIndex =
