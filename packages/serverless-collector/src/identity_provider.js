@@ -14,7 +14,7 @@ exports.init = function init() {
 };
 
 exports.getHostHeader = function getHostHeader() {
-  // default is "nodejs-serverless" - see packages/serverless/src/backend_connector.js#81
+  // default is "nodejs-serverless" - see packages/serverless/src/backendConnection.js#81
   return null;
 };
 

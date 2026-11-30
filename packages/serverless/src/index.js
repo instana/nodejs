@@ -5,7 +5,7 @@
 
 'use strict';
 
-exports.backendConnector = require('./backend_connector');
+exports.backendConnector = require('./backendConnection');
 // TODO: rename in major release to simply "exports.logger"
 exports.consoleLogger = require('./logger');
 exports.constants = require('./constants');

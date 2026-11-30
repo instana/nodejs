@@ -115,7 +115,7 @@ function responseWithPayload(statusCode, body) {
 
 async function doNotRespond() {
   // Intentionally delaying the response until after the Lambda timeout for tests that verify proper timeout handling in
-  // backend_connector.
+  // backendConnection.
   await new Promise(resolve => setTimeout(resolve, 4000));
   return { statusCode: 501 };
 }
