@@ -6,7 +6,7 @@
 'use strict';
 
 const tracingMetrics = require('./metrics');
-const exporter = require('../exporter');
+const dispatcher = require('../dispatcher');
 
 /** @type {import('../core').GenericLogger} */
 let logger;
@@ -449,11 +449,11 @@ function transmitSpans() {
   spans = [];
   batchingBuckets.clear();
 
-  // The exporter decides about the wire format and about which signals (traces, logs) are sent where.
+  // The dispatcher decides about the wire format and about which signals (traces, logs) are sent where.
   // We restore the spans that could not be sent, so they are retried with the next transmission. We do not restore
   // batchingBuckets, though. This is deliberate. In the worst case, we might miss some batching opportunities, but
   // since sending spans downstream will take a few milliseconds, even that will be rare (and it is acceptable).
-  exporter.exportSpans(spansToSend, function onExported(error, failedSpans) {
+  dispatcher.exportSpans(spansToSend, function onExported(error, failedSpans) {
     if (error) {
       logger.warn(`Failed to transmit spans, will retry in ${transmissionDelay} ms. ${error?.message} ${error?.stack}`);
       spans = spans.concat(failedSpans || spansToSend);
@@ -476,7 +476,7 @@ exports.getAndResetSpans = function getAndResetSpans() {
   spans = [];
   batchingBuckets.clear();
 
-  return exporter.transformSpans(spansToSend);
+  return dispatcher.transformSpans(spansToSend);
 };
 
 exports.isEmpty = function isEmpty() {

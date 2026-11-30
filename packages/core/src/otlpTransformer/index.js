@@ -15,13 +15,13 @@ let config;
 
 /**
  * @param {'traces' | 'logs' | 'metrics'} signal
- * @returns {import('../exporter').ExportTarget}
+ * @returns {import('../dispatcher').ExportTarget}
  */
 function getExportTarget(signal) {
   const otlpConfig = config?.tracing?.otlp;
   const path = `/v1/${signal}`;
 
-  /** @type {import('../exporter').ExportTarget} */
+  /** @type {import('../dispatcher').ExportTarget} */
   const target = { path, port: otlpConfig?.port };
 
   if (otlpConfig?.endpoint) {

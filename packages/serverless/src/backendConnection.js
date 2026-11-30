@@ -152,7 +152,7 @@ exports.sendMetrics = function sendMetrics(metrics, callback) {
 /**
  * @param {object} spans
  * @param {(err?: Error) => void} callback
- * @param {import('@instana/core/src/exporter').ExportTarget} [target]
+ * @param {import('@instana/core/src/dispatcher').ExportTarget} [target]
  */
 exports.sendSpans = function sendSpans(spans, callback, target) {
   const requestId = getRequestId();
@@ -168,7 +168,7 @@ exports.sendSpans = function sendSpans(spans, callback, target) {
 /**
  * @param {object} logs
  * @param {(err?: Error) => void} callback
- * @param {import('@instana/core/src/exporter').ExportTarget} [target]
+ * @param {import('@instana/core/src/dispatcher').ExportTarget} [target]
  */
 exports.sendLogs = function sendLogs(logs, callback, target) {
   const requestId = getRequestId();
@@ -183,7 +183,7 @@ exports.sendLogs = function sendLogs(logs, callback, target) {
 
 /**
  * @param {{
- *   target: import('@instana/core/src/exporter').ExportTarget,
+ *   target: import('@instana/core/src/dispatcher').ExportTarget,
  *   payload: object,
  *   callback: (err?: Error) => void,
  *   requestId: string

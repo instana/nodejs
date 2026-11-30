@@ -6,10 +6,10 @@
 
 const { expect } = require('chai');
 const sinon = require('sinon');
-const exporter = require('../src/exporter');
+const dispatcher = require('../src/dispatcher');
 const testUtils = require('./test_util');
 
-describe('exporter', () => {
+describe('dispatcher', () => {
   let connection;
 
   function init(otlpEnabled, otlpOptions = {}) {
@@ -17,7 +17,7 @@ describe('exporter', () => {
       logger: testUtils.createFakeLogger(),
       tracing: { otlp: { enabled: otlpEnabled, port: 4318, ...otlpOptions } }
     };
-    exporter.init(config, connection);
+    dispatcher.init(config, connection);
   }
 
   function createSpan(overrides = {}) {
@@ -57,7 +57,7 @@ describe('exporter', () => {
     beforeEach(() => init(false));
 
     it('should send spans in Instana format via sendSpans without an export target', done => {
-      exporter.exportSpans([createSpan()], (error, failedSpans) => {
+      dispatcher.exportSpans([createSpan()], (error, failedSpans) => {
         expect(error).to.not.exist;
         expect(failedSpans).to.not.exist;
         expect(connection.sendSpans.calledOnce).to.be.true;
@@ -69,14 +69,14 @@ describe('exporter', () => {
     });
 
     it('should drop spans without trace ID when transforming', () => {
-      expect(exporter.transformSpans([createSpan({ t: undefined })])).to.have.lengthOf(0);
+      expect(dispatcher.transformSpans([createSpan({ t: undefined })])).to.have.lengthOf(0);
     });
 
     it('should hand back all spans on failure', done => {
       const spans = [createSpan()];
       connection.sendSpans.callsFake((_p, cb) => cb(new Error('nope')));
 
-      exporter.exportSpans(spans, (error, failedSpans) => {
+      dispatcher.exportSpans(spans, (error, failedSpans) => {
         expect(error.message).to.equal('nope');
         expect(failedSpans).to.equal(spans);
         done();
@@ -88,7 +88,7 @@ describe('exporter', () => {
     beforeEach(() => init(true));
 
     it('should split trace and log spans and send them as separate signals', done => {
-      exporter.exportSpans([createSpan(), createLogSpan({ s: '1234567893' })], error => {
+      dispatcher.exportSpans([createSpan(), createLogSpan({ s: '1234567893' })], error => {
         expect(error).to.not.exist;
         expect(connection.sendSpans.calledOnce).to.be.true;
         expect(connection.sendLogs.calledOnce).to.be.true;
@@ -99,7 +99,7 @@ describe('exporter', () => {
     });
 
     it('should tell the connection where to deliver traces and logs', done => {
-      exporter.exportSpans([createSpan(), createLogSpan({ s: '1234567893' })], () => {
+      dispatcher.exportSpans([createSpan(), createLogSpan({ s: '1234567893' })], () => {
         expect(connection.sendSpans.getCall(0).args[2]).to.deep.include({ path: '/v1/traces', port: 4318 });
         expect(connection.sendLogs.getCall(0).args[2]).to.deep.include({ path: '/v1/logs', port: 4318 });
         done();
@@ -109,7 +109,7 @@ describe('exporter', () => {
     it('should pass the configured endpoint url and headers to the connection', done => {
       init(true, { endpoint: 'https://otlp.example.com/', headers: { 'x-api-key': 'k' } });
 
-      exporter.exportSpans([createSpan(), createLogSpan({ s: '1234567893' })], () => {
+      dispatcher.exportSpans([createSpan(), createLogSpan({ s: '1234567893' })], () => {
         expect(connection.sendSpans.getCall(0).args[2]).to.deep.equal({
           path: '/v1/traces',
           port: 4318,
@@ -122,7 +122,7 @@ describe('exporter', () => {
     });
 
     it('should not call sendSpans if there are only log spans', done => {
-      exporter.exportSpans([createLogSpan()], () => {
+      dispatcher.exportSpans([createLogSpan()], () => {
         expect(connection.sendSpans.called).to.be.false;
         expect(connection.sendLogs.calledOnce).to.be.true;
         done();
@@ -130,7 +130,7 @@ describe('exporter', () => {
     });
 
     it('should not call sendLogs if there are no log spans', done => {
-      exporter.exportSpans([createSpan()], () => {
+      dispatcher.exportSpans([createSpan()], () => {
         expect(connection.sendLogs.called).to.be.false;
         done();
       });
@@ -141,7 +141,7 @@ describe('exporter', () => {
       const logSpan = createLogSpan({ s: '1234567893' });
       connection.sendLogs.callsFake((_p, cb) => cb(new Error('logs failed')));
 
-      exporter.exportSpans([traceSpan, logSpan], (error, failedSpans) => {
+      dispatcher.exportSpans([traceSpan, logSpan], (error, failedSpans) => {
         expect(error.message).to.equal('logs failed');
         expect(failedSpans).to.deep.equal([logSpan]);
         done();
@@ -153,7 +153,7 @@ describe('exporter', () => {
       connection.sendSpans.callsFake((_p, cb) => cb(new Error('traces failed')));
       connection.sendLogs.callsFake((_p, cb) => cb(new Error('logs failed')));
 
-      exporter.exportSpans([createSpan(), createLogSpan({ s: '1234567893' })], (...args) => {
+      dispatcher.exportSpans([createSpan(), createLogSpan({ s: '1234567893' })], (...args) => {
         callback(...args);
         expect(callback.calledOnce).to.be.true;
         expect(args[0].message).to.equal('traces failed');
@@ -165,7 +165,7 @@ describe('exporter', () => {
     it('should drop log spans and not fail if the connection has no sendLogs', done => {
       delete connection.sendLogs;
 
-      exporter.exportSpans([createLogSpan()], (error, failedSpans) => {
+      dispatcher.exportSpans([createLogSpan()], (error, failedSpans) => {
         expect(error).to.not.exist;
         expect(failedSpans).to.not.exist;
         expect(connection.sendSpans.called).to.be.false;
@@ -174,16 +174,16 @@ describe('exporter', () => {
     });
 
     it('should leave log spans out of the trace payload when transforming', () => {
-      const payload = exporter.transformSpans([createSpan(), createLogSpan({ s: '1234567893' })]);
+      const payload = dispatcher.transformSpans([createSpan(), createLogSpan({ s: '1234567893' })]);
       expect(payload.resourceSpans[0].scopeSpans[0].spans).to.have.lengthOf(1);
     });
   });
 
   it('should use the targets of the config passed to activate', done => {
     init(true);
-    exporter.activate({ tracing: { otlp: { enabled: true, port: 4999, endpoint: 'http://otel:4318' } } });
+    dispatcher.activate({ tracing: { otlp: { enabled: true, port: 4999, endpoint: 'http://otel:4318' } } });
 
-    exporter.exportSpans([createSpan()], () => {
+    dispatcher.exportSpans([createSpan()], () => {
       expect(connection.sendSpans.getCall(0).args[2]).to.deep.include({
         port: 4999,
         url: 'http://otel:4318/v1/traces'
@@ -194,9 +194,9 @@ describe('exporter', () => {
 
   it('should pick the format again on activate', done => {
     init(false);
-    exporter.activate({ tracing: { otlp: { enabled: true, port: 4318 } } });
+    dispatcher.activate({ tracing: { otlp: { enabled: true, port: 4318 } } });
 
-    exporter.exportSpans([createSpan()], () => {
+    dispatcher.exportSpans([createSpan()], () => {
       expect(connection.sendSpans.getCall(0).args[0]).to.have.property('resourceSpans');
       done();
     });
@@ -208,7 +208,7 @@ describe('exporter', () => {
     it('should send the Instana payload untransformed and without an export target', done => {
       init(false);
 
-      exporter.exportMetrics(metrics, () => {
+      dispatcher.exportMetrics(metrics, () => {
         expect(connection.sendMetrics.calledOnce).to.be.true;
         expect(connection.sendMetrics.getCall(0).args[0]).to.equal(metrics);
         expect(connection.sendMetrics.getCall(0).args[2]).to.not.exist;
@@ -219,7 +219,7 @@ describe('exporter', () => {
     it('should transform the payload to OTLP and tell the connection where to deliver it', done => {
       init(true);
 
-      exporter.exportMetrics(metrics, () => {
+      dispatcher.exportMetrics(metrics, () => {
         expect(connection.sendMetrics.getCall(0).args[0]).to.have.property('resourceMetrics');
         expect(connection.sendMetrics.getCall(0).args[2]).to.deep.include({ path: '/v1/metrics', port: 4318 });
         done();

@@ -8,13 +8,13 @@
 const { expect } = require('chai');
 const sinon = require('sinon');
 const spanBuffer = require('../../src/tracing/spanBuffer');
-const exporter = require('../../src/exporter');
+const dispatcher = require('../../src/dispatcher');
 const delay = require('../test_util/delay');
 const testUtils = require('../test_util');
 const { generateRandomSpanId, generateRandomTraceId } = require('../../src/tracing/tracingUtil');
 
 function initSpanBuffer(config, downstreamConnection) {
-  exporter.init(config, downstreamConnection);
+  dispatcher.init(config, downstreamConnection);
   spanBuffer.init(config, downstreamConnection);
 }
 

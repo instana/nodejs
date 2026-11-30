@@ -102,8 +102,8 @@ function sendMetrics() {
     payload = core.util.compression(previousTransmittedValue, newValueToTransmit);
   }
 
-  // The exporter decides about the format and the destination of the payload.
-  core.exporter.exportMetrics(payload, onMetricsHaveBeenSent.bind(null, isFullTransmission, newValueToTransmit));
+  // The dispatcher decides about the format and the destination of the payload.
+  core.dispatcher.exportMetrics(payload, onMetricsHaveBeenSent.bind(null, isFullTransmission, newValueToTransmit));
 }
 
 /**
