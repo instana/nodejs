@@ -10,6 +10,7 @@ const path = require('node:path');
 const sinon = require('sinon');
 const os = require('os');
 const proxyquire = require('proxyquire');
+const otlpCtx = require('../../../src/otlpTransformer/common/context');
 
 const mockPackageJson = { version: '6.0.0' };
 
@@ -51,8 +52,12 @@ function findAttribute(attributes, key) {
 describe('metrics/converters/otlp', () => {
   let hostnameStub;
   let platformStub;
+  let ctxSnapshot;
 
   before(() => {
+    ctxSnapshot = { _pid: otlpCtx._pid };
+    otlpCtx._pid = null;
+
     hostnameStub = sinon.stub(os, 'hostname').returns('test-hostname');
     platformStub = sinon.stub(process, 'platform').value('linux');
   });
@@ -60,6 +65,7 @@ describe('metrics/converters/otlp', () => {
   after(() => {
     hostnameStub.restore();
     platformStub.restore();
+    Object.assign(otlpCtx, ctxSnapshot);
   });
 
   describe('converter', () => {
