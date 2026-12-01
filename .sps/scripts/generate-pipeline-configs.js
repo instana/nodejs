@@ -1476,7 +1476,14 @@ function generateOne(t) {
     const mainOnlyConfig = {
       version: '2',
       tasks: {
-        'code-checks': { steps: [{ name: 'setup', image: NODE_IMAGE, script: generateTestFoldersScript }] },
+        'code-checks': {
+          steps: [
+            { name: 'peer-review', when: 'false' },
+            { name: 'detect-secrets' },
+            { name: 'compliance-checks' },
+            { name: 'unit-test', image: NODE_IMAGE, script: generateTestFoldersScript }
+          ]
+        },
         ...mainConfigTasks
       }
     };
