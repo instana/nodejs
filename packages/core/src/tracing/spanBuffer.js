@@ -439,7 +439,7 @@ function transmitSpans() {
   dispatcher.exportSpans(spansToSend, function onExported(error, failedSpans) {
     if (error) {
       logger.warn(`Failed to transmit spans, will retry in ${transmissionDelay} ms. ${error?.message} ${error?.stack}`);
-      spans = spans.concat(failedSpans || spansToSend);
+      spans = spans.concat(/** @type {import('../dispatcher').InstanaSpans} */ (failedSpans));
       removeSpansIfNecessary();
     }
 
