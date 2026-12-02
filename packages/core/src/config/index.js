@@ -441,7 +441,7 @@ function normalizeTracingConfig({ userConfig = {}, defaultConfig = {}, finalConf
   normalizeDisableServerTiming({ userConfig, defaultConfig, finalConfig });
   normalizeOtlpExporter({ userConfig, defaultConfig, finalConfig });
   normalizeLogLevelCapture({ userConfig, defaultConfig, finalConfig });
-  normalizeTracingSampling({ userConfig, finalConfig });
+  normalizeTracingSampling({ userConfig, defaultConfig, finalConfig });
 }
 
 /**
@@ -1543,7 +1543,7 @@ function normalizeOtlpExporter({ userConfig = {}, defaultConfig = {}, finalConfi
 }
 
 /**
- * @param {{ userConfig?: InstanaConfig|null, finalConfig?: InstanaConfig }} [options]
+ * @param {{ userConfig?: InstanaConfig|null, defaultConfig?: InstanaConfig, finalConfig?: InstanaConfig }} [options]
  */
 function normalizeTracingSampling({ userConfig = {}, finalConfig = {} } = {}) {
   const userSampling = userConfig.tracing?.sampling;
