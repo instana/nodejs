@@ -1648,7 +1648,7 @@ function normalizeOtlpHeaders({ userConfig = {}, defaultConfig = {}, finalConfig
   util.log({
     configPath: 'config.tracing.otlp.headers',
     source,
-    value,
+    value: value && Object.keys(value).map(headerName => `${headerName}=<redacted>`),
     envVarName: 'OTEL_EXPORTER_OTLP_HEADERS'
   });
 }

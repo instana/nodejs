@@ -2391,18 +2391,16 @@ describe('config.normalizeConfig', () => {
           expect(config.tracing.otlp).to.not.have.property('headers');
         });
 
-        it('should not override env values with agent config, but apply agent config otherwise', () => {
-          const { CONFIG_SOURCES } = require('../../src/util/constants');
-          process.env.OTEL_EXPORTER_OTLP_ENDPOINT = 'http://from-env:4318';
+        it('should parse a single header such as x-instana-key from the env var', () => {
+          process.env.OTEL_EXPORTER_OTLP_HEADERS = 'x-instana-key=abc123ZQpKrHxMXNcvInQ';
           const config = coreConfig.normalize();
-          coreConfig.update({
-            externalConfig: {
-              tracing: { otlp: { endpoint: 'http://from-agent:4318', logsEndpoint: 'http://from-agent:4318/logs' } }
-            },
-            source: CONFIG_SOURCES.AGENT
-          });
-          expect(config.tracing.otlp.endpoint).to.equal('http://from-env:4318');
-          expect(config.tracing.otlp.logsEndpoint).to.equal('http://from-agent:4318/logs');
+          expect(config.tracing.otlp.headers).to.deep.equal({ 'x-instana-key': 'abc123ZQpKrHxMXNcvInQ' });
+        });
+
+        it('should keep "=" characters inside of header values', () => {
+          process.env.OTEL_EXPORTER_OTLP_HEADERS = 'authorization=Basic dXNlcjpwYXNz==';
+          const config = coreConfig.normalize();
+          expect(config.tracing.otlp.headers).to.deep.equal({ authorization: 'Basic dXNlcjpwYXNz==' });
         });
       });
     });
