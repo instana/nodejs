@@ -709,4 +709,115 @@ describe('config.validator', () => {
       });
     });
   });
+
+  describe('samplingTypeValidator', () => {
+    it('should map NONE and RANDOM strings case-insensitively', () => {
+      expect(validator.samplingTypeValidator('NONE')).to.equal(0);
+      expect(validator.samplingTypeValidator('none')).to.equal(0);
+      expect(validator.samplingTypeValidator(' None ')).to.equal(0);
+      expect(validator.samplingTypeValidator('RANDOM')).to.equal(1);
+      expect(validator.samplingTypeValidator('random')).to.equal(1);
+    });
+
+    it('should accept the numeric values 0 and 1', () => {
+      expect(validator.samplingTypeValidator(0)).to.equal(0);
+      expect(validator.samplingTypeValidator(1)).to.equal(1);
+      expect(validator.samplingTypeValidator('0')).to.equal(0);
+      expect(validator.samplingTypeValidator('1')).to.equal(1);
+    });
+
+    it('should floor decimal numbers', () => {
+      expect(validator.samplingTypeValidator(1.9)).to.equal(1);
+      expect(validator.samplingTypeValidator('0.5')).to.equal(0);
+    });
+
+    it('should reject unknown numeric values', () => {
+      [2, 100, -1, '2', '-1', NaN, Infinity].forEach(value => {
+        expect(validator.samplingTypeValidator(value), String(value)).to.be.undefined;
+      });
+    });
+
+    it('should reject invalid strings and types', () => {
+      ['abc', '', ' ', null, undefined, {}].forEach(value => {
+        expect(validator.samplingTypeValidator(value), String(value)).to.be.undefined;
+      });
+    });
+  });
+
+  describe('samplingThresholdValidator', () => {
+    it('should accept numbers and return a decimal string', () => {
+      expect(validator.samplingThresholdValidator(0)).to.equal('0');
+      expect(validator.samplingThresholdValidator(1000)).to.equal('1000');
+    });
+
+    it('should floor decimal numbers', () => {
+      expect(validator.samplingThresholdValidator(10.9)).to.equal('10');
+    });
+
+    it('should accept numeric strings and trim whitespace', () => {
+      expect(validator.samplingThresholdValidator('12345')).to.equal('12345');
+      expect(validator.samplingThresholdValidator(' 12345 ')).to.equal('12345');
+    });
+
+    it('should accept bigint values', () => {
+      expect(validator.samplingThresholdValidator(42n)).to.equal('42');
+    });
+
+    it('should keep 56-bit precision for strings and bigints', () => {
+      expect(validator.samplingThresholdValidator('72057594037927935')).to.equal('72057594037927935');
+      expect(validator.samplingThresholdValidator(72057594037927935n)).to.equal('72057594037927935');
+    });
+
+    it('should accept the inclusive upper bound 2^56', () => {
+      expect(validator.samplingThresholdValidator('72057594037927936')).to.equal('72057594037927936');
+    });
+
+    it('should reject values above 2^56 and negative values', () => {
+      [
+        '72057594037927937',
+        72057594037927937n,
+        -1,
+        '-1',
+        -1n,
+        Number.MAX_SAFE_INTEGER * 100
+      ].forEach(value => {
+        expect(validator.samplingThresholdValidator(value), String(value)).to.be.undefined;
+      });
+    });
+
+    it('should reject invalid values', () => {
+      ['abc', '', ' ', '1.5x', null, undefined, NaN, Infinity, {}].forEach(value => {
+        expect(validator.samplingThresholdValidator(value), String(value)).to.be.undefined;
+      });
+    });
+  });
+
+  describe('samplingPrecisionValidator', () => {
+    it('should accept integers from 1 to 14', () => {
+      expect(validator.samplingPrecisionValidator(1)).to.equal(1);
+      expect(validator.samplingPrecisionValidator(7)).to.equal(7);
+      expect(validator.samplingPrecisionValidator(14)).to.equal(14);
+    });
+
+    it('should floor decimal numbers', () => {
+      expect(validator.samplingPrecisionValidator(5.9)).to.equal(5);
+    });
+
+    it('should accept numeric strings', () => {
+      expect(validator.samplingPrecisionValidator('5')).to.equal(5);
+      expect(validator.samplingPrecisionValidator('14')).to.equal(14);
+    });
+
+    it('should reject out of range values', () => {
+      [0, 0.5, 15, 100, -1, '0', '15', '-1'].forEach(value => {
+        expect(validator.samplingPrecisionValidator(value), String(value)).to.be.undefined;
+      });
+    });
+
+    it('should reject invalid values', () => {
+      ['abc', null, undefined, NaN, Infinity, {}].forEach(value => {
+        expect(validator.samplingPrecisionValidator(value), String(value)).to.be.undefined;
+      });
+    });
+  });
 });
