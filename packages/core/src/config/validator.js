@@ -79,7 +79,6 @@ exports.urlValidator = function urlValidator(value) {
 
 /**
  * Accepts the OTEL_EXPORTER_OTLP_HEADERS format (comma-separated key=value pairs) or a plain object.
- * Returns a non-empty headers object or undefined.
  * @param {any} value
  * @returns {Record<string, string>|undefined}
  */
