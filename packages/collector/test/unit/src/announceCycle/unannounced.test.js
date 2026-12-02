@@ -2110,7 +2110,10 @@ describe('unannounced state', () => {
             expect(agentOptsStub.config).to.deep.equal({
               tracing: {
                 sampling: {
-                  rate: 50
+                  rate: 50,
+                  type: 1,
+                  threshold: '36028797018963968',
+                  precision: 4
                 }
               }
             });
@@ -2135,7 +2138,10 @@ describe('unannounced state', () => {
             expect(agentOptsStub.config).to.deep.equal({
               tracing: {
                 sampling: {
-                  rate: 50
+                  rate: 50,
+                  type: 1,
+                  threshold: '36028797018963968',
+                  precision: 4
                 }
               }
             });
@@ -2170,7 +2176,23 @@ describe('unannounced state', () => {
         });
       });
 
-      it('should ignore invalid sampling properties', done => {
+      it('should reject sampling when rate is invalid in agent response', done => {
+        prepareAnnounceResponse({
+          tracing: {
+            sampling: {
+              rate: 0
+            }
+          }
+        });
+        unannouncedState.enter({
+          transitionTo: () => {
+            expect(agentOptsStub.config.tracing?.sampling).to.be.undefined;
+            done();
+          }
+        });
+      });
+
+      it('should fall back to defaults for invalid threshold properties', done => {
         prepareAnnounceResponse({
           tracing: {
             sampling: {
@@ -2184,7 +2206,11 @@ describe('unannounced state', () => {
           transitionTo: () => {
             expect(agentOptsStub.config).to.deep.equal({
               tracing: {
-                sampling: {}
+                sampling: {
+                  type: 1,
+                  threshold: '0',
+                  precision: 4
+                }
               }
             });
             done();

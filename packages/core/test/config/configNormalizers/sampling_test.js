@@ -48,4 +48,103 @@ describe('sampling normalizer', () => {
       expect(samplingNormalizer.calculateThresholdFromRate(NaN)).to.equal(0n);
     });
   });
+
+  describe('normalize', () => {
+    it('should return undefined for null, undefined or non-object inputs', () => {
+      expect(samplingNormalizer.normalize(null)).to.be.undefined;
+      expect(samplingNormalizer.normalize(undefined)).to.be.undefined;
+      expect(samplingNormalizer.normalize('invalid')).to.be.undefined;
+      expect(samplingNormalizer.normalize(123)).to.be.undefined;
+    });
+
+    it('should normalize rate-based mode and derive threshold, type=1, precision=4', () => {
+      expect(samplingNormalizer.normalize({ rate: 50 })).to.deep.equal({
+        rate: 50,
+        type: 1,
+        threshold: '36028797018963968',
+        precision: 4
+      });
+
+      expect(samplingNormalizer.normalize({ rate: 100 })).to.deep.equal({
+        rate: 100,
+        type: 1,
+        threshold: '0',
+        precision: 4
+      });
+    });
+
+    it('should give precedence to rate over threshold, type, precision', () => {
+      expect(
+        samplingNormalizer.normalize({
+          rate: 25,
+          threshold: '999999',
+          type: 0,
+          precision: 14
+        })
+      ).to.deep.equal({
+        rate: 25,
+        type: 1,
+        threshold: '54043195528445952',
+        precision: 4
+      });
+    });
+
+    it('should reject configuration when rate is invalid and no threshold is provided', () => {
+      [0, 101, -1, 'invalid', NaN, {}].forEach(rate => {
+        expect(samplingNormalizer.normalize({ rate }), `rate=${String(rate)}`).to.be.undefined;
+      });
+    });
+
+    it('should fall back to threshold mode when rate is invalid but threshold is provided', () => {
+      [0, 101, -1, 'invalid', NaN, {}].forEach(rate => {
+        expect(
+          samplingNormalizer.normalize({
+            rate,
+            type: 1,
+            threshold: '36028797018963968',
+            precision: 14
+          }),
+          `rate=${String(rate)}`
+        ).to.deep.equal({
+          type: 1,
+          threshold: '36028797018963968',
+          precision: 14
+        });
+      });
+    });
+
+    it('should normalize threshold-based mode when rate is not provided', () => {
+      expect(
+        samplingNormalizer.normalize({
+          threshold: '36028797018963968',
+          type: 1,
+          precision: 14
+        })
+      ).to.deep.equal({
+        type: 1,
+        threshold: '36028797018963968',
+        precision: 14
+      });
+    });
+
+    it('should apply defaults for missing or invalid threshold-based properties', () => {
+      expect(samplingNormalizer.normalize({})).to.deep.equal({
+        type: 1,
+        threshold: '0',
+        precision: 4
+      });
+
+      expect(
+        samplingNormalizer.normalize({
+          type: 'INVALID',
+          threshold: 'not-a-number',
+          precision: 99
+        })
+      ).to.deep.equal({
+        type: 1,
+        threshold: '0',
+        precision: 4
+      });
+    });
+  });
 });

@@ -15,6 +15,7 @@ const stackTrace = require('./stackTrace');
 exports.init = function init(config) {
   disable.init(config);
   ignoreEndpoints.init(config);
+  sampling.init(config);
 };
 
 exports.disable = disable;

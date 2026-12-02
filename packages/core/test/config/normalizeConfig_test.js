@@ -2501,7 +2501,22 @@ describe('config.normalizeConfig', () => {
         });
       });
 
-      it('should reject the sampling configuration when rate is provided but invalid', () => {
+      it('should reject the sampling configuration when rate is provided but invalid and no threshold is provided', () => {
+        [0, 101, -1, 'abc', NaN, {}].forEach(rate => {
+          const config = coreConfig.normalize({
+            userConfig: {
+              tracing: {
+                sampling: {
+                  rate
+                }
+              }
+            }
+          });
+          expect(config.tracing.sampling, `rate=${String(rate)}`).to.be.undefined;
+        });
+      });
+
+      it('should fall back to threshold mode when rate is invalid but threshold is provided', () => {
         [0, 101, -1, 'abc', NaN, {}].forEach(rate => {
           const config = coreConfig.normalize({
             userConfig: {
@@ -2515,7 +2530,11 @@ describe('config.normalizeConfig', () => {
               }
             }
           });
-          expect(config.tracing.sampling, `rate=${String(rate)}`).to.be.undefined;
+          expect(config.tracing.sampling, `rate=${String(rate)}`).to.deep.equal({
+            type: 1,
+            threshold: '36028797018963968',
+            precision: 14
+          });
         });
       });
 
