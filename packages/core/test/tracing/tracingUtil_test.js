@@ -1671,6 +1671,34 @@ describe('tracing/tracingUtil', () => {
     });
   });
 
+  describe('isLogSpan', () => {
+    const { isLogSpan } = tracingUtil;
+
+    it('should return true for span with data.log property', () => {
+      expect(isLogSpan({ t: '123', s: '456', data: { log: { message: 'test log message' } } })).to.be.true;
+    });
+
+    it('should return true for span with empty data.log object', () => {
+      expect(isLogSpan({ t: '123', s: '456', data: { log: {} } })).to.be.true;
+    });
+
+    it('should return true for span with name starting with "log."', () => {
+      expect(isLogSpan({ t: '123', s: '456', n: 'log.console' })).to.be.true;
+      expect(isLogSpan({ t: '123', s: '456', n: 'log.winston' })).to.be.true;
+      expect(isLogSpan({ t: '123', s: '456', n: 'log.' })).to.be.true;
+    });
+
+    it('should return false for non-log spans', () => {
+      expect(isLogSpan({ t: '123', s: '456', n: 'node.http.server', data: { http: { method: 'GET' } } })).to.be.false;
+      expect(isLogSpan({ t: '123', s: '456', n: 'postgres', data: { pg: { stmt: 'SELECT 1' } } })).to.be.false;
+    });
+
+    it('should return false for a missing span', () => {
+      expect(isLogSpan(undefined)).to.be.false;
+      expect(isLogSpan(null)).to.be.false;
+    });
+  });
+
   describe('captureBinds', () => {
     const baseConfig = {
       logger: createFakeLogger(),

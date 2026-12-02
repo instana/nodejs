@@ -8,9 +8,15 @@
 const { expect } = require('chai');
 const sinon = require('sinon');
 const spanBuffer = require('../../src/tracing/spanBuffer');
+const dispatcher = require('../../src/dispatcher');
 const delay = require('../test_util/delay');
 const testUtils = require('../test_util');
 const { generateRandomSpanId, generateRandomTraceId } = require('../../src/tracing/tracingUtil');
+
+function initSpanBuffer(config, downstreamConnection) {
+  dispatcher.init(config, downstreamConnection);
+  spanBuffer.init(config);
+}
 
 describe('tracing/spanBuffer', () => {
   const start = 18000; // arbitrary reference timestamp
@@ -26,10 +32,11 @@ describe('tracing/spanBuffer', () => {
       sinon.spy(global, 'setTimeout');
 
       downstreamConnectionStub = {
-        sendSpans: sinon.stub()
+        sendSpans: sinon.stub(),
+        sendMetrics: sinon.stub()
       };
 
-      spanBuffer.init(
+      initSpanBuffer(
         {
           logger: testUtils.createFakeLogger(),
           tracing: {
@@ -113,10 +120,11 @@ describe('tracing/spanBuffer', () => {
       sinon.spy(global, 'setTimeout');
 
       downstreamConnectionStub = {
-        sendSpans: sinon.stub()
+        sendSpans: sinon.stub(),
+        sendMetrics: sinon.stub()
       };
 
-      spanBuffer.init(
+      initSpanBuffer(
         {
           logger: testUtils.createFakeLogger(),
           tracing: {
@@ -217,7 +225,7 @@ describe('tracing/spanBuffer', () => {
       // an init call in the before-hook for the whole spanBuffer suite.)
 
       before(() => {
-        spanBuffer.init(
+        initSpanBuffer(
           {
             logger: testUtils.createFakeLogger(),
             tracing: {
@@ -232,7 +240,8 @@ describe('tracing/spanBuffer', () => {
           },
           {
             /* downstreamConnection */
-            sendSpans: function () {}
+            sendSpans: function () {},
+            sendMetrics: function () {}
           }
         );
         spanBuffer.addBatchableSpanName('batchable');
@@ -572,7 +581,7 @@ describe('tracing/spanBuffer', () => {
 
     describe('batching disabled', () => {
       before(() => {
-        spanBuffer.init(
+        initSpanBuffer(
           {
             logger: testUtils.createFakeLogger(),
             tracing: {
@@ -587,7 +596,8 @@ describe('tracing/spanBuffer', () => {
           },
           {
             /* downstreamConnection */
-            sendSpans: function () {}
+            sendSpans: function () {},
+            sendMetrics: function () {}
           }
         );
 
@@ -615,10 +625,11 @@ describe('tracing/spanBuffer', () => {
       describe('when OTLP is disabled', () => {
         before(() => {
           downstreamConnectionStub = {
-            sendSpans: sinon.stub()
+            sendSpans: sinon.stub(),
+            sendMetrics: sinon.stub()
           };
 
-          spanBuffer.init(
+          initSpanBuffer(
             {
               logger: testUtils.createFakeLogger(),
               tracing: {
@@ -685,10 +696,11 @@ describe('tracing/spanBuffer', () => {
       describe('when OTLP is enabled', () => {
         before(() => {
           downstreamConnectionStub = {
-            sendSpans: sinon.stub()
+            sendSpans: sinon.stub(),
+            sendMetrics: sinon.stub()
           };
 
-          spanBuffer.init(
+          initSpanBuffer(
             {
               logger: testUtils.createFakeLogger(),
               tracing: {
