@@ -28,7 +28,17 @@ exports.init = config => {
   logger = config.logger;
 };
 
-exports.validate = function validate({ validateInstanaAgentKey } = {}) {
+/**
+ *   otlpExport: the data is exported to an OTLP endpoint (OTEL_EXPORTER_OTLP_ENDPOINT). In this case, neither
+ *   INSTANA_ENDPOINT_URL nor INSTANA_AGENT_KEY are required, the credentials are sent via OTEL_EXPORTER_OTLP_HEADERS.
+ */
+exports.validate = function validate({ validateInstanaAgentKey, otlpExport } = {}) {
+  if (otlpExport) {
+    logger.debug('Exporting via OTLP. Not validating INSTANA_ENDPOINT_URL and INSTANA_AGENT_KEY.');
+    valid = true;
+    return;
+  }
+
   _validate(process.env[instanaEndpointUrlEnvVar], process.env[instanaAgentKeyEnvVar], validateInstanaAgentKey);
 };
 
