@@ -125,7 +125,7 @@ class InstanaAWSLambda extends InstanaAWSProduct {
             })
             .catch(err => {
               self.finishSpan(err, span);
-              return err;
+              throw err;
             });
         });
       }
