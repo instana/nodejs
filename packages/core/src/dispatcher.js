@@ -15,12 +15,12 @@ const otlpTransformer = require('./otlpTransformer');
  * @property {Record<string, string>} [headers]
  *
  * @typedef {Array<import('./core').InstanaBaseSpan>} InstanaSpans
- * @typedef {(error?: Error, failedSpans?: InstanaSpans) => void} ExportCallback
+ * @typedef {(error: Error | undefined, failedSpans: InstanaSpans) => void} ExportCallback
  *
  * @typedef {Object} Format
  * @property {(spans: InstanaSpans, cb: ExportCallback) => void} exportSpans
- *   Transforms and sends the spans. The callback is called exactly once. If anything could not be sent, it receives the
- *   (internal format) spans that need to be retried.
+ *   Transforms and sends the spans. The callback is called exactly once. It receives the (internal format) spans that
+ *   could not be sent and need to be retried. This is an empty array if everything was sent.
  * @property {(spans: InstanaSpans) => any} transformSpans
  *   Transforms the spans into the trace payload without sending it.
  * @property {(payload: Object<string, *>, cb: (...args: *) => *) => void} exportMetrics
@@ -56,8 +56,8 @@ const instanaFormat = {
   },
 
   exportSpans(spans, cb) {
-    connection.sendSpans(instanaFormat.transformSpans(spans), (/** @type {Error} */ error) => {
-      cb(error, error ? spans : undefined);
+    connection.sendSpans(instanaFormat.transformSpans(spans), error => {
+      cb(error, error ? spans : []);
     });
   },
 
@@ -98,7 +98,7 @@ const otlpFormat = {
     }
 
     if (signals.length === 0) {
-      return cb();
+      return cb(undefined, []);
     }
 
     let pending = signals.length;
@@ -108,14 +108,14 @@ const otlpFormat = {
     let failedSpans = [];
 
     signals.forEach(signal => {
-      signal.send((/** @type {Error} */ error) => {
+      signal.send(error => {
         if (error) {
           firstError = firstError || error;
           failedSpans = failedSpans.concat(signal.spans);
         }
 
         if (--pending === 0) {
-          cb(firstError, firstError ? failedSpans : undefined);
+          cb(firstError, failedSpans);
         }
       });
     });

@@ -59,7 +59,7 @@ describe('dispatcher', () => {
     it('should send spans in Instana format via sendSpans without an export target', done => {
       dispatcher.exportSpans([createSpan()], (error, failedSpans) => {
         expect(error).to.not.exist;
-        expect(failedSpans).to.not.exist;
+        expect(failedSpans).to.deep.equal([]);
         expect(connection.sendSpans.calledOnce).to.be.true;
         expect(connection.sendSpans.getCall(0).args[2]).to.not.exist;
         expect(connection.sendSpans.getCall(0).args[0]).to.be.an('array').with.lengthOf(1);
@@ -167,7 +167,7 @@ describe('dispatcher', () => {
 
       dispatcher.exportSpans([createLogSpan()], (error, failedSpans) => {
         expect(error).to.not.exist;
-        expect(failedSpans).to.not.exist;
+        expect(failedSpans).to.deep.equal([]);
         expect(connection.sendSpans.called).to.be.false;
         done();
       });
