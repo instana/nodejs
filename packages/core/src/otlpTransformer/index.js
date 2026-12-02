@@ -24,7 +24,19 @@ function getExportTarget(signal) {
   /** @type {import('../dispatcher').ExportTarget} */
   const target = { path, port: otlpConfig?.port };
 
-  if (otlpConfig?.endpoint) {
+  // A signal-specific endpoint is a complete URL. The general endpoint is a base URL, the signal path is appended.
+  /** @type {string | undefined} */
+  let signalEndpoint;
+  if (signal === 'traces') {
+    signalEndpoint = otlpConfig?.tracesEndpoint;
+  } else if (signal === 'logs') {
+    signalEndpoint = otlpConfig?.logsEndpoint;
+  }
+
+  if (signalEndpoint) {
+    target.url = signalEndpoint;
+    target.headers = otlpConfig.headers;
+  } else if (otlpConfig?.endpoint) {
     target.url = `${otlpConfig.endpoint.replace(/\/+$/, '')}${path}`;
     target.headers = otlpConfig.headers;
   }

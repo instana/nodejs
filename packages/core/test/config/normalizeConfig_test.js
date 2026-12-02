@@ -60,6 +60,10 @@ describe('config.normalizeConfig', () => {
     delete process.env.INSTANA_IGNORE_ENDPOINTS_PATH;
     delete process.env.INSTANA_IGNORE_ENDPOINTS_DISABLE_SUPPRESSION;
     delete process.env.INSTANA_TRACING_OTLP_ENABLED;
+    delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
+    delete process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT;
+    delete process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT;
+    delete process.env.OTEL_EXPORTER_OTLP_HEADERS;
     delete process.env.INSTANA_TRACING_HTTP_EXIT_CLASSIFY_ALL_4XX_AS_ERRORS;
     delete process.env.INSTANA_TRACING_HTTP_EXIT_CLASSIFY_AS_ERRORS;
     delete process.env.INSTANA_TRACING_CAPTURE_LOG_LEVEL;
@@ -2320,6 +2324,83 @@ describe('config.normalizeConfig', () => {
           enabled: false,
           port: 4318,
           semConvVersion: '1.23'
+        });
+      });
+
+      describe('endpoints and headers', () => {
+        it('should read the options from in-code config', () => {
+          const config = coreConfig.normalize({
+            userConfig: {
+              tracing: {
+                otlp: {
+                  endpoint: 'http://collector:4318',
+                  tracesEndpoint: 'http://collector:4318/custom/traces',
+                  logsEndpoint: 'http://collector:4318/custom/logs',
+                  headers: { 'api-key': 'secret' }
+                }
+              }
+            }
+          });
+          expect(config.tracing.otlp).to.deep.equal({
+            enabled: false,
+            port: 4318,
+            semConvVersion: '1.23',
+            endpoint: 'http://collector:4318',
+            tracesEndpoint: 'http://collector:4318/custom/traces',
+            logsEndpoint: 'http://collector:4318/custom/logs',
+            headers: { 'api-key': 'secret' }
+          });
+        });
+
+        it('should read the options from OTEL_EXPORTER_OTLP_* env vars', () => {
+          process.env.OTEL_EXPORTER_OTLP_ENDPOINT = 'http://collector:4318';
+          process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = 'http://collector:4318/custom/traces';
+          process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT = 'http://collector:4318/custom/logs';
+          process.env.OTEL_EXPORTER_OTLP_HEADERS = 'api-key=secret123, x-tenant-id=tenant1';
+          const config = coreConfig.normalize();
+          expect(config.tracing.otlp).to.deep.equal({
+            enabled: false,
+            port: 4318,
+            semConvVersion: '1.23',
+            endpoint: 'http://collector:4318',
+            tracesEndpoint: 'http://collector:4318/custom/traces',
+            logsEndpoint: 'http://collector:4318/custom/logs',
+            headers: { 'api-key': 'secret123', 'x-tenant-id': 'tenant1' }
+          });
+        });
+
+        it('should give precedence to env vars over in-code config', () => {
+          process.env.OTEL_EXPORTER_OTLP_ENDPOINT = 'http://from-env:4318';
+          const config = coreConfig.normalize({
+            userConfig: { tracing: { otlp: { endpoint: 'http://from-code:4318' } } }
+          });
+          expect(config.tracing.otlp.endpoint).to.equal('http://from-env:4318');
+        });
+
+        it('should fall back to in-code config when the env var is invalid', () => {
+          process.env.OTEL_EXPORTER_OTLP_ENDPOINT = 'not a url';
+          const config = coreConfig.normalize({
+            userConfig: { tracing: { otlp: { endpoint: 'http://from-code:4318' } } }
+          });
+          expect(config.tracing.otlp.endpoint).to.equal('http://from-code:4318');
+        });
+
+        it('should ignore invalid headers', () => {
+          process.env.OTEL_EXPORTER_OTLP_HEADERS = 'invalid';
+          const config = coreConfig.normalize();
+          expect(config.tracing.otlp).to.not.have.property('headers');
+        });
+
+        it('should parse a single header such as x-instana-key from the env var', () => {
+          process.env.OTEL_EXPORTER_OTLP_HEADERS = 'x-instana-key=abc123ZQpKrHxMXNcvInQ';
+          const config = coreConfig.normalize();
+          expect(config.tracing.otlp.headers).to.deep.equal({ 'x-instana-key': 'abc123ZQpKrHxMXNcvInQ' });
+        });
+
+        it('should keep "=" characters inside of header values', () => {
+          process.env.OTEL_EXPORTER_OTLP_HEADERS = 'authorization=Basic dXNlcjpwYXNz==';
+          const config = coreConfig.normalize();
+          expect(config.tracing.otlp.headers).to.deep.equal({ authorization: 'Basic dXNlcjpwYXNz==' });
         });
       });
     });

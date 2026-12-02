@@ -44,8 +44,7 @@ if (esm.hasEsmLoaderFile()) {
   );
   return;
 }
-
-const { util: coreUtil } = require('@instana/core');
+const { util: coreUtil, coreConfig } = require('@instana/core');
 const { environment: environmentUtil, consoleLogger: serverlessLogger } = require('@instana/serverless');
 
 // TODO: we currently call "log.init()" twice. Once here
@@ -56,7 +55,13 @@ environmentUtil.init({ logger });
 const isExcludedFromInstrumentation = coreUtil.excludedFromInstrumentation && coreUtil.excludedFromInstrumentation();
 
 if (!isExcludedFromInstrumentation) {
-  environmentUtil.validate();
+  coreConfig.init(logger);
+  const { otlp } = coreConfig.normalize().tracing;
+
+  // The OTLP export does not use INSTANA_ENDPOINT_URL/INSTANA_AGENT_KEY. It needs OTLP to be enabled and an endpoint.
+  const otlpExport = !!(otlp.enabled && (otlp.endpoint || otlp.tracesEndpoint));
+
+  environmentUtil.validate({ otlpExport });
 }
 
 if (!isExcludedFromInstrumentation && environmentUtil.isValid()) {
