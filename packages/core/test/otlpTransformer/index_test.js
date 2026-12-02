@@ -35,6 +35,25 @@ describe('otlpTransformer', () => {
       });
     });
 
+    it('should prefer a signal-specific endpoint and use it as is', () => {
+      init({
+        port: 4318,
+        endpoint: 'http://localhost:4318',
+        tracesEndpoint: 'http://traces:4318/custom',
+        logsEndpoint: 'http://logs:4318/custom',
+        headers: { a: 'b' }
+      });
+
+      expect(otlpTransformer.getExportTarget('traces')).to.deep.equal({
+        path: '/v1/traces',
+        port: 4318,
+        url: 'http://traces:4318/custom',
+        headers: { a: 'b' }
+      });
+      expect(otlpTransformer.getExportTarget('logs').url).to.equal('http://logs:4318/custom');
+      expect(otlpTransformer.getExportTarget('metrics').url).to.equal('http://localhost:4318/v1/metrics');
+    });
+
     it('should not produce a double slash if the endpoint has a trailing slash', () => {
       init({ port: 4318, endpoint: 'http://localhost:4318/' });
 

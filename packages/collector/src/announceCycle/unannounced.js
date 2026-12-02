@@ -86,6 +86,9 @@ const maxRetryDelay = 60 * 1000; // one minute
  * @typedef {Object} OtlpConfig
  * @property {boolean} [enabled]
  * @property {number} [port]
+ * @property {string} [endpoint]
+ * @property {string} [tracesEndpoint]
+ * @property {string} [logsEndpoint]
  */
 
 /**

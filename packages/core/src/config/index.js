@@ -113,6 +113,8 @@ let currentConfig;
  * @property {number} [port]
  * @property {string} [semConvVersion]
  * @property {string} [endpoint]
+ * @property {string} [tracesEndpoint]
+ * @property {string} [logsEndpoint]
  * @property {Record<string, string>} [headers]
  */
 
@@ -1516,10 +1518,20 @@ function normalizePreloadOpentelemetry({ userConfig = {}, defaultConfig = {}, fi
 }
 
 /**
+ * Optional OTLP exporter settings. They have no default value and are only set when explicitly configured.
+ * Precedence: OTEL_EXPORTER_OTLP_* env var > in-code config > agent config.
+ */
+const otlpOptionalOptions = [
+  { key: 'endpoint', envVarName: 'OTEL_EXPORTER_OTLP_ENDPOINT', validators: [validators.urlValidator] },
+  { key: 'tracesEndpoint', envVarName: 'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT', validators: [validators.urlValidator] },
+  { key: 'logsEndpoint', envVarName: 'OTEL_EXPORTER_OTLP_LOGS_ENDPOINT', validators: [validators.urlValidator] },
+  { key: 'headers', envVarName: 'OTEL_EXPORTER_OTLP_HEADERS', validators: [validators.otlpHeadersValidator] }
+];
+
+/**
  * @param {{ userConfig?: InstanaConfig|null, defaultConfig?: InstanaConfig, finalConfig?: InstanaConfig }} [options]
  */
 function normalizeOtlpExporter({ userConfig = {}, defaultConfig = {}, finalConfig = {} } = {}) {
-  // TODO: This needs to be extended for the rest of the otlp configurations
   const userOtlp = userConfig.tracing?.otlp || {};
 
   finalConfig.tracing.otlp = Object.assign({}, defaultConfig.tracing?.otlp, finalConfig.tracing.otlp);
@@ -1539,6 +1551,26 @@ function normalizeOtlpExporter({ userConfig = {}, defaultConfig = {}, finalConfi
     source,
     value,
     envVarName: 'INSTANA_TRACING_OTLP_ENABLED'
+  });
+
+  otlpOptionalOptions.forEach(({ key, envVarName, validators: optionValidators }) => {
+    const resolved = util.resolve(
+      {
+        envValue: envVarName,
+        inCodeValue: /** @type {Record<string, any>} */ (userOtlp)[key],
+        defaultValue: undefined
+      },
+      optionValidators
+    );
+
+    if (resolved.value === undefined) {
+      return;
+    }
+
+    const configPath = `config.tracing.otlp.${key}`;
+    configStore.set(configPath, { source: resolved.source });
+    /** @type {Record<string, any>} */ (finalConfig.tracing.otlp)[key] = resolved.value;
+    util.log({ configPath, source: resolved.source, value: resolved.value, envVarName });
   });
 }
 
