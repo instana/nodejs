@@ -8,7 +8,7 @@ const common = require('./common');
 const traces = require('./traces');
 const metrics = require('./metrics');
 const logs = require('./logs');
-const { isLogSpan } = require('./traces/util');
+const { isLogSpan } = require('../tracing/tracingUtil');
 
 /** @type {import('../config').InstanaConfig} */
 let config;
