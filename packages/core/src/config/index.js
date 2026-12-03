@@ -1568,24 +1568,24 @@ function normalizeTracingSampling({ userConfig = {}, finalConfig = {} } = {}) {
     });
   }
 
-  configStore.set('config.tracing.sampling.type', { source: CONFIG_SOURCES.INCODE });
+  configStore.set('config.tracing.sampling.type', { source: CONFIG_SOURCES.DEFAULT });
+  configStore.set('config.tracing.sampling.precision', { source: CONFIG_SOURCES.DEFAULT });
   configStore.set('config.tracing.sampling.threshold', { source: CONFIG_SOURCES.INCODE });
-  configStore.set('config.tracing.sampling.precision', { source: CONFIG_SOURCES.INCODE });
 
   util.log({
     configPath: 'config.tracing.sampling.type',
-    source: CONFIG_SOURCES.INCODE,
+    source: CONFIG_SOURCES.DEFAULT,
     value: normalized.type
+  });
+  util.log({
+    configPath: 'config.tracing.sampling.precision',
+    source: CONFIG_SOURCES.DEFAULT,
+    value: normalized.precision
   });
   util.log({
     configPath: 'config.tracing.sampling.threshold',
     source: CONFIG_SOURCES.INCODE,
     value: normalized.threshold
-  });
-  util.log({
-    configPath: 'config.tracing.sampling.precision',
-    source: CONFIG_SOURCES.INCODE,
-    value: normalized.precision
   });
 }
 
