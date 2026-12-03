@@ -37,7 +37,8 @@ describe('unannounced state', () => {
       unannouncedState = proxyquire('../../../../src/announceCycle/unannounced', {
         '@instana/core': {
           secrets: secretsStub,
-          tracing: tracingStub
+          tracing: tracingStub,
+          coreConfig
         },
         '../agent/opts': agentOptsStub,
         '../agentConnection': agentConnectionStub
@@ -2089,6 +2090,143 @@ describe('unannounced state', () => {
                 stackTrace: 'error'
               }
             });
+            done();
+          }
+        });
+      });
+    });
+
+    describe('applySamplingConfiguration', () => {
+      it('should apply sampling rate from agent response', done => {
+        prepareAnnounceResponse({
+          tracing: {
+            sampling: {
+              rate: 50
+            }
+          }
+        });
+        unannouncedState.enter({
+          transitionTo: () => {
+            expect(agentOptsStub.config).to.deep.equal({
+              tracing: {
+                sampling: {
+                  rate: 50,
+                  type: 1,
+                  threshold: '36028797018963968',
+                  precision: 4
+                }
+              }
+            });
+            done();
+          }
+        });
+      });
+
+      it('should apply rate and ignore threshold, type, precision when rate is present', done => {
+        prepareAnnounceResponse({
+          tracing: {
+            sampling: {
+              rate: 50,
+              type: 1,
+              threshold: 100,
+              precision: 4
+            }
+          }
+        });
+        unannouncedState.enter({
+          transitionTo: () => {
+            expect(agentOptsStub.config).to.deep.equal({
+              tracing: {
+                sampling: {
+                  rate: 50,
+                  type: 1,
+                  threshold: '36028797018963968',
+                  precision: 4
+                }
+              }
+            });
+            done();
+          }
+        });
+      });
+
+      it('should apply threshold, type, precision when rate is not present (TVM usecase)', done => {
+        prepareAnnounceResponse({
+          tracing: {
+            sampling: {
+              type: 'random',
+              threshold: 50,
+              precision: 2
+            }
+          }
+        });
+        unannouncedState.enter({
+          transitionTo: () => {
+            expect(agentOptsStub.config).to.deep.equal({
+              tracing: {
+                sampling: {
+                  type: 1,
+                  threshold: '50',
+                  precision: 2
+                }
+              }
+            });
+            done();
+          }
+        });
+      });
+
+      it('should reject sampling when rate is invalid in agent response', done => {
+        prepareAnnounceResponse({
+          tracing: {
+            sampling: {
+              rate: 0
+            }
+          }
+        });
+        unannouncedState.enter({
+          transitionTo: () => {
+            expect(agentOptsStub.config.tracing?.sampling).to.be.undefined;
+            done();
+          }
+        });
+      });
+
+      it('should fall back to defaults for invalid threshold properties', done => {
+        prepareAnnounceResponse({
+          tracing: {
+            sampling: {
+              type: 'INVALID_TYPE',
+              threshold: 'not-a-number',
+              precision: -5
+            }
+          }
+        });
+        unannouncedState.enter({
+          transitionTo: () => {
+            expect(agentOptsStub.config).to.deep.equal({
+              tracing: {
+                sampling: {
+                  type: 1,
+                  threshold: '0',
+                  precision: 4
+                }
+              }
+            });
+            done();
+          }
+        });
+      });
+
+      it('should not set sampling config when not provided by agent', done => {
+        prepareAnnounceResponse({
+          tracing: {
+            global: {}
+          }
+        });
+        unannouncedState.enter({
+          transitionTo: () => {
+            expect(agentOptsStub.config).to.deep.equal({});
             done();
           }
         });
