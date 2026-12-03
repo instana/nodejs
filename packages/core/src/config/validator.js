@@ -274,17 +274,19 @@ exports.allowedColumnsValidator = function allowedColumnsValidator(value) {
 };
 
 /**
+ * Validates sampling rate. Must be an integer between 1 and 100 (inclusive).
+ * Non-integer numbers and decimal strings are rejected.
+ *
  * @param {any} value
  * @returns {number|undefined}
  */
 exports.samplingRateValidator = function samplingRateValidator(value) {
-  if (typeof value !== 'number' && !(typeof value === 'string' && /^\d+(\.\d+)?$/.test(value.trim()))) {
+  if (typeof value !== 'number' && !(typeof value === 'string' && /^\d+$/.test(value.trim()))) {
     return undefined;
   }
   const num = exports.numberValidator(value);
-  if (num === undefined || !Number.isFinite(num)) return undefined;
-  const intVal = Math.floor(num);
-  return intVal >= 1 && intVal <= 100 ? intVal : undefined;
+  if (num === undefined || !Number.isInteger(num)) return undefined;
+  return num >= 1 && num <= 100 ? num : undefined;
 };
 
 /**

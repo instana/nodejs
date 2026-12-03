@@ -681,18 +681,19 @@ describe('config.validator', () => {
       expect(validator.samplingRateValidator(100)).to.equal(100);
     });
 
-    it('should floor decimal numbers', () => {
-      expect(validator.samplingRateValidator(50.9)).to.equal(50);
-    });
-
-    it('should accept decimal numeric strings', () => {
+    it('should accept integer numeric strings', () => {
       expect(validator.samplingRateValidator('50')).to.equal(50);
       expect(validator.samplingRateValidator(' 50 ')).to.equal(50);
-      expect(validator.samplingRateValidator('50.9')).to.equal(50);
+    });
+
+    it('should reject non-integer decimal numbers and decimal strings', () => {
+      [0.5, 50.7, 50.9, 99.9, '0.5', '50.7', '50.9'].forEach(value => {
+        expect(validator.samplingRateValidator(value), String(value)).to.be.undefined;
+      });
     });
 
     it('should reject out of range values', () => {
-      [0, 0.5, 101, -5, '0', '101', '-5'].forEach(value => {
+      [0, 101, -5, '0', '101', '-5'].forEach(value => {
         expect(validator.samplingRateValidator(value), String(value)).to.be.undefined;
       });
     });

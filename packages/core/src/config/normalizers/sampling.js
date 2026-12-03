@@ -75,7 +75,7 @@ exports.normalize = function normalize(rawSampling) {
 
     logger?.warn(
       `[config] Invalid tracing.sampling.rate: ${JSON.stringify(rawSampling.rate)}. ` +
-        'The rate must be a number between 1 and 100.'
+        'The rate must be an integer between 1 and 100.'
     );
 
     // If rate is invalid and no threshold, type or precision is configured, reject the sampling configuration.
