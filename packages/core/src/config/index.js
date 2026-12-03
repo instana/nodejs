@@ -1567,7 +1567,8 @@ function normalizeTracingSampling({ userConfig = {}, finalConfig = {} } = {}) {
       value: normalized.rate
     });
   }
-
+// Type and precision use the default values since customers cannot configure them, so they are logged as DEFAULT.
+// The threshold is derived from the configured sampling rate, so it is logged as an INCODE configuration.
   configStore.set('config.tracing.sampling.type', { source: CONFIG_SOURCES.DEFAULT });
   configStore.set('config.tracing.sampling.precision', { source: CONFIG_SOURCES.DEFAULT });
   configStore.set('config.tracing.sampling.threshold', { source: CONFIG_SOURCES.INCODE });
