@@ -80,7 +80,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1177.0"
+        "v": "3.1178.0"
       }
     ],
     "group": "cloud"
@@ -97,7 +97,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1177.0"
+        "v": "3.1178.0"
       }
     ],
     "group": "cloud"
@@ -114,7 +114,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1177.0"
+        "v": "3.1178.0"
       }
     ]
   },
@@ -130,7 +130,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1177.0"
+        "v": "3.1178.0"
       }
     ],
     "group": "cloud"
@@ -147,7 +147,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1177.0"
+        "v": "3.1178.0"
       }
     ],
     "group": "cloud"
@@ -164,7 +164,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1177.0"
+        "v": "3.1178.0"
       }
     ],
     "group": "cloud"
@@ -181,7 +181,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1177.0"
+        "v": "3.1178.0"
       }
     ],
     "group": "cloud"
@@ -198,7 +198,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1177.0"
+        "v": "3.1178.0"
       }
     ]
   },
@@ -214,7 +214,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1177.0"
+        "v": "3.1178.0"
       }
     ]
   },
@@ -346,7 +346,7 @@
     "core": false,
     "versions": [
       {
-        "v": "21.4.13"
+        "v": "21.4.14"
       }
     ],
     "group": "frameworks"
@@ -388,7 +388,7 @@
     "group": "messaging",
     "versions": [
       {
-        "v": "2.4.1"
+        "v": "2.4.2"
       },
       {
         "v": "0.10.9"
@@ -1510,7 +1510,7 @@
     "group": "messaging",
     "versions": [
       {
-        "v": "2.19.0",
+        "v": "2.20.0",
         "esmOnly": true,
         "node": ">=22"
       }
