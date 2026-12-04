@@ -8,7 +8,6 @@
 const constants = require('./constants');
 const { generateRandomSpanId, generateRandomTraceId, readAttribCaseInsensitive } = require('./tracingUtil');
 const w3c = require('./w3c_trace_context');
-const samplingUtil = require('./samplingUtil');
 
 /**
  * @type {import("../core").GenericLogger}
@@ -18,8 +17,6 @@ let logger;
 let disableW3cCorrelation = false;
 let disableW3cPropagation = false;
 let disableW3cBaggage = false;
-/** @type {string | number | bigint | undefined} */
-let samplingThreshold;
 
 /**
  * @param {import('../config').InstanaConfig} config
@@ -31,7 +28,6 @@ exports.init = function (config) {
   disableW3cCorrelation = config.tracing.disableW3cCorrelation;
   disableW3cPropagation = config.tracing.disableW3cPropagation;
   disableW3cBaggage = config.tracing.disableW3cBaggage;
-  samplingThreshold = config.tracing.sampling?.threshold;
 };
 
 /**
@@ -41,7 +37,6 @@ exports.activate = function (config) {
   disableW3cCorrelation = config.tracing.disableW3cCorrelation;
   disableW3cPropagation = config.tracing.disableW3cPropagation;
   disableW3cBaggage = config.tracing.disableW3cBaggage;
-  samplingThreshold = config.tracing.sampling?.threshold;
 };
 
 /**
@@ -270,22 +265,6 @@ exports.fromHeaders = function fromHeaders(headers) {
       // via X-INSTANA-L. Start a new trace, that is, generate a trace ID and use it for for our trace ID as well as in
       // the W3C trace context.
       xInstanaT = generateRandomTraceId();
-
-      // Head-based sampling: the decision is made once, at the root of a trace. If the trace is not sampled, we
-      // suppress tracing (X-INSTANA-L: 0) and only propagate an unsampled W3C trace context.
-      if (
-        samplingThreshold != null &&
-        !samplingUtil.shouldSample(samplingUtil.extractRandomnessValue(xInstanaT), samplingThreshold)
-      ) {
-        return exports.limitTraceId({
-          usedTraceParent: false,
-          level: '0',
-          synthetic,
-          w3cTraceContext: w3c.createEmptyUnsampled(xInstanaT, generateRandomSpanId()),
-          w3cBaggage
-        });
-      }
-
       // We create a new dummy W3C trace context with an invalid parent ID, as we have no parent ID yet. Later, in
       // cls.startSpan, we will update it so it gets the parent ID of the entry span we create there. The bogus
       // parent ID "000..." will never be transmitted to any other service.

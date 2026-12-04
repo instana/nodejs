@@ -13,9 +13,13 @@ const hooked = require('./clsHooked');
 const tracingMetrics = require('./metrics');
 const { applyFilter } = require('../util/spanFilter');
 const baggageUtil = require('./baggage');
+const samplingUtil = require('./samplingUtil');
+const w3c = require('./w3c_trace_context');
 
 /** @type {import('../core').GenericLogger} */
 let logger;
+
+const HTTP_SERVER_SPAN_NAME = 'node.http.server';
 
 const currentEntrySpanKey = 'com.instana.entry';
 const currentSpanKey = 'com.instana.span';
@@ -35,6 +39,8 @@ let allowRootExitSpan;
 let ignoreEndpointsDisableDownStreamSuppression;
 /** @type {string[]} */
 let captureW3cBaggage = [];
+/** @type {string | number | bigint | undefined} */
+let samplingThreshold;
 
 /*
  * Access the Instana namespace in continuation local storage.
@@ -60,6 +66,7 @@ function init(config, _processIdentityProvider) {
   allowRootExitSpan = config?.tracing?.allowRootExitSpan;
   ignoreEndpointsDisableDownStreamSuppression = config?.tracing?.ignoreEndpointsDisableSuppression;
   captureW3cBaggage = config?.tracing?.captureW3cBaggage || [];
+  samplingThreshold = config?.tracing?.sampling?.threshold;
 }
 
 /**
@@ -67,6 +74,7 @@ function init(config, _processIdentityProvider) {
  */
 function activate(config) {
   captureW3cBaggage = config?.tracing?.captureW3cBaggage || [];
+  samplingThreshold = config?.tracing?.sampling?.threshold;
 }
 
 class InstanaSpan {
@@ -350,6 +358,29 @@ function startSpan(spanAttributes = {}) {
   // Always generate a new span ID for the new span.
   span.s = tracingUtil.generateRandomSpanId();
 
+  // Head-based sampling: the decision is made once, for HTTP entry spans (node.http.server, used by both the HTTP/1
+  // and HTTP/2 server instrumentations) that start a new trace (no parent span, neither an active one nor one received
+  // from upstream). Spans that continue a trace respect the upstream decision. Other protocols are not sampled yet.
+  if (kind === ENTRY && spanName === HTTP_SERVER_SPAN_NAME && !span.p && !parentSpan && isRejectedBySampling(span.t)) {
+    // Suppress the trace: no span is transmitted, the trace ID is kept for propagation and downstream services
+    // receive X-INSTANA-L: 0 and a traceparent header with the sampled flag unset.
+    setTracingLevel('0');
+    const unsampledW3cTraceContext = w3c.createEmptyUnsampled(span.t, tracingUtil.generateRandomSpanId());
+    if (w3cTraceContext) {
+      // Keep foreign tracestate entries, but not the in key-value pair: there is no Instana span to point to.
+      unsampledW3cTraceContext.traceStateHead = w3cTraceContext.traceStateHead;
+      unsampledW3cTraceContext.traceStateTail = w3cTraceContext.traceStateTail;
+    }
+    ns.set(w3cTraceContextKey, unsampledW3cTraceContext);
+    return setIgnoredSpan({
+      spanName: span.n,
+      kind: span.k,
+      traceId: span.t,
+      parentId: span.p,
+      data: span.data
+    });
+  }
+
   if (!w3cTraceContext && parentW3cTraceContext) {
     // If there is no incoming W3C trace context that has been read from HTTP headers, but there is a parent trace
     // context associated with a parent span, we will create an updated copy of that parent W3C trace context. We must
@@ -394,6 +425,17 @@ function startSpan(spanAttributes = {}) {
   // this span is transmitted.
   span.addCleanup(ns.set(currentSpanKey, span));
   return span;
+}
+
+/**
+ * @param {string} traceId
+ * @returns {boolean} true if sampling is configured and the trace is not selected by it
+ */
+function isRejectedBySampling(traceId) {
+  return (
+    samplingThreshold != null &&
+    !samplingUtil.shouldSample(samplingUtil.extractRandomnessValue(traceId), samplingThreshold)
+  );
 }
 
 /**
