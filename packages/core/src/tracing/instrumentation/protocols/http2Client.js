@@ -9,6 +9,7 @@ const http2 = require('http2');
 
 const cls = require('../../cls');
 const constants = require('../../constants');
+const { HTTP_CLIENT_SPAN_NAME } = require('../../spanNameMapper');
 const {
   getExtraHeadersCaseInsensitive,
   mergeExtraHeadersFromNormalizedObjectLiteral
@@ -84,7 +85,7 @@ function instrumentClientHttp2Session(clientHttp2Session) {
 
     return cls.ns.runAndReturn(() => {
       const span = cls.startSpan({
-        spanName: 'node.http.client',
+        spanName: HTTP_CLIENT_SPAN_NAME,
         kind: constants.EXIT,
         traceId: parentSpan?.t,
         parentSpanId: parentSpan?.s
