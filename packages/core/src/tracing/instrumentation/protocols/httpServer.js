@@ -9,6 +9,7 @@ const coreHttpsModule = require('https');
 const coreHttpModule = require('http');
 
 const constants = require('../../constants');
+const { HTTP_SERVER_SPAN_NAME } = require('../../spanNameMapper');
 const tracingHeaders = require('../../tracingHeaders');
 const { filterParams, sanitizeUrl } = require('../../../util/url');
 const {
@@ -21,7 +22,7 @@ const tracingUtil = require('../../tracingUtil');
 let extraHttpHeadersToCapture;
 let isActive = false;
 
-exports.spanName = 'node.http.server';
+exports.spanName = HTTP_SERVER_SPAN_NAME;
 
 exports.init = function init(config) {
   shimmer.wrap(coreHttpModule.Server && coreHttpModule.Server.prototype, 'emit', shimEmit);
