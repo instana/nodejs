@@ -10,7 +10,9 @@ process.on('SIGTERM', () => {
   process.exit(0);
 });
 
-const samplingRate = process.env.SAMPLING_RATE ? parseInt(process.env.SAMPLING_RATE, 10) : undefined;
+const samplingRate = process.env.INSTANA_TEST_SAMPLING_RATE
+  ? parseInt(process.env.INSTANA_TEST_SAMPLING_RATE, 10)
+  : undefined;
 
 require('@instana/collector')({
   tracing: {
