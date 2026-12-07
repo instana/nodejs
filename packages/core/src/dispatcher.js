@@ -271,7 +271,7 @@ exports.exportBundle = function exportBundle(bundle, finalLambdaRequest, cb) {
   if (typeof connection.sendBundle !== 'function') {
     return cb(new Error('Configured downstreamConnection has no function "sendBundle".'));
   }
-
+  // TODO: Split Lambda bundles into per-signal exports for OTLP; retain sendBundle for Instana.
   connection.sendBundle(bundle, finalLambdaRequest, cb);
 };
 
