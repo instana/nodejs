@@ -18,6 +18,7 @@ const otlpTransformer = require('./otlpTransformer');
  * @typedef {(error: Error | undefined, failedSpans: InstanaSpans) => void} ExportCallback
  *
  * @typedef {Object} Format
+ * @property {(signal: 'traces' | 'logs' | 'metrics') => ExportTarget | undefined} getExportTarget
  * @property {(spans: InstanaSpans, cb: ExportCallback) => void} exportSpans
  *   Transforms and sends the spans. The callback is called exactly once. It receives the (internal format) spans that
  *   could not be sent and need to be retried. This is an empty array if everything was sent.
@@ -32,13 +33,25 @@ let logger;
 let connection;
 /** @type {Format} */
 let format;
-/**
- * @type {Record<'traces' | 'logs' | 'metrics', ExportTarget>}
- */
-let targets;
+/** @type {import('../../collector/src/pidStore')} */
+let processIdentityProvider;
 
 /** @type {Format} */
 const instanaFormat = {
+  getExportTarget(signal) {
+    if (typeof processIdentityProvider?.pid !== 'number') {
+      return undefined;
+    }
+
+    if (signal === 'traces') {
+      return { path: `/com.instana.plugin.nodejs/traces.${processIdentityProvider.pid}` };
+    }
+    if (signal === 'metrics') {
+      return { path: `/com.instana.plugin.nodejs.${processIdentityProvider.pid}` };
+    }
+    return undefined;
+  },
+
   transformSpans(spans) {
     return (
       spans
@@ -56,8 +69,10 @@ const instanaFormat = {
   },
 
   exportSpans(spans, cb) {
+    const target = instanaFormat.getExportTarget('traces');
     connection.sendSpans({
       spans: instanaFormat.transformSpans(spans),
+      ...(target ? { target } : {}),
       cb: error => {
         cb(error, error ? spans : []);
       }
@@ -65,8 +80,10 @@ const instanaFormat = {
   },
 
   exportMetrics(payload, cb) {
+    const target = instanaFormat.getExportTarget('metrics');
     connection.sendMetrics({
       data: payload,
+      ...(target ? { target } : {}),
       cb
     });
   }
@@ -74,6 +91,10 @@ const instanaFormat = {
 
 /** @type {Format} */
 const otlpFormat = {
+  getExportTarget(signal) {
+    return otlpTransformer.getExportTarget(signal);
+  },
+
   transformSpans(spans) {
     // Log spans are exported as a separate signal and are not part of the OTLP traces payload.
     return otlpTransformer.traces.transform(otlpTransformer.splitSignals(spans).traceSpans);
@@ -92,7 +113,7 @@ const otlpFormat = {
           connection.sendSpans({
             spans: otlpTransformer.traces.transform(traceSpans),
             cb: done,
-            target: targets.traces
+            target: otlpFormat.getExportTarget('traces')
           })
       });
     }
@@ -102,7 +123,11 @@ const otlpFormat = {
         signals.push({
           spans: logSpans,
           send: done =>
-            connection.sendLogs({ logs: otlpTransformer.logs.transform(logSpans), cb: done, target: targets.logs })
+            connection.sendLogs({
+              logs: otlpTransformer.logs.transform(logSpans),
+              cb: done,
+              target: otlpFormat.getExportTarget('logs')
+            })
         });
       } else {
         logger.debug('Configured downstreamConnection has no function "sendLogs". Not transmitting log spans.');
@@ -136,7 +161,7 @@ const otlpFormat = {
   exportMetrics(payload, cb) {
     connection.sendMetrics({
       data: otlpTransformer.metrics.transform(payload),
-      target: targets.metrics,
+      target: otlpFormat.getExportTarget('metrics'),
       cb
     });
   }
@@ -150,24 +175,20 @@ function configure(config) {
 
   if (otlpConfig?.enabled) {
     format = otlpFormat;
-    targets = {
-      traces: otlpTransformer.getExportTarget('traces'),
-      logs: otlpTransformer.getExportTarget('logs'),
-      metrics: otlpTransformer.getExportTarget('metrics')
-    };
   } else {
     format = instanaFormat;
-    targets = null;
   }
 }
 
 /**
  * @param {import('./config').InstanaConfig} config
  * @param {import('.').DownstreamConnection} downstreamConnection
+ * @param {import('../../collector/src/pidStore')} [processIdentityProvider]
  */
-exports.init = function init(config, downstreamConnection) {
+exports.init = function init(config, downstreamConnection, _processIdentityProvider) {
   logger = config.logger;
   connection = null;
+  processIdentityProvider = _processIdentityProvider;
   otlpTransformer.init(config);
   configure(config);
 
@@ -234,6 +255,24 @@ exports.exportMetrics = function exportMetrics(payload, cb) {
   }
 
   format.exportMetrics(payload, cb);
+};
+
+/**
+ * Forward the Lambda bundle unchanged so the serverless connection can preserve its final-request behavior.
+ * @param {{ spans: InstanaSpans, metrics: Object<string, *> }} bundle
+ * @param {boolean} finalLambdaRequest
+ * @param {(error?: Error) => void} cb
+ */
+exports.exportBundle = function exportBundle(bundle, finalLambdaRequest, cb) {
+  if (!connection) {
+    return cb(new Error('No valid downstreamConnection available to export bundle.'));
+  }
+
+  if (typeof connection.sendBundle !== 'function') {
+    return cb(new Error('Configured downstreamConnection has no function "sendBundle".'));
+  }
+
+  connection.sendBundle(bundle, finalLambdaRequest, cb);
 };
 
 /**

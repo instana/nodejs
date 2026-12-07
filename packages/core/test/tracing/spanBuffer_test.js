@@ -683,7 +683,7 @@ describe('tracing/spanBuffer', () => {
           spanBuffer.addSpan(span);
 
           expect(downstreamConnectionStub.sendSpans.calledOnce).to.be.true;
-          const sentPayload = downstreamConnectionStub.sendSpans.getCall(0).args[0];
+          const sentPayload = downstreamConnectionStub.sendSpans.getCall(0).args[0].spans;
           expect(Array.isArray(sentPayload)).to.be.true;
           expect(sentPayload).to.have.lengthOf(1);
           expect(sentPayload[0]).to.have.property('t');
@@ -760,7 +760,7 @@ describe('tracing/spanBuffer', () => {
           spanBuffer.addSpan(httpSpan);
 
           expect(downstreamConnectionStub.sendSpans.calledOnce).to.be.true;
-          const sentPayload = downstreamConnectionStub.sendSpans.getCall(0).args[0];
+          const sentPayload = downstreamConnectionStub.sendSpans.getCall(0).args[0].spans;
           expect(sentPayload).to.have.property('resourceSpans');
           expect(sentPayload.resourceSpans).to.be.an('array');
           expect(sentPayload.resourceSpans).to.have.lengthOf(1);
@@ -819,7 +819,7 @@ describe('tracing/spanBuffer', () => {
           spanBuffer.addSpan(httpClientSpan);
 
           expect(downstreamConnectionStub.sendSpans.calledOnce).to.be.true;
-          const sentPayload = downstreamConnectionStub.sendSpans.getCall(0).args[0];
+          const sentPayload = downstreamConnectionStub.sendSpans.getCall(0).args[0].spans;
           const sentSpan = sentPayload.resourceSpans[0].scopeSpans[0].spans[0];
           expect(sentSpan.kind).to.equal(3);
           expect(sentSpan.traceId).to.have.lengthOf(32);
@@ -854,7 +854,7 @@ describe('tracing/spanBuffer', () => {
           spanBuffer.addSpan(dbSpan);
 
           expect(downstreamConnectionStub.sendSpans.calledOnce).to.be.true;
-          const sentPayload = downstreamConnectionStub.sendSpans.getCall(0).args[0];
+          const sentPayload = downstreamConnectionStub.sendSpans.getCall(0).args[0].spans;
           const sentSpan = sentPayload.resourceSpans[0].scopeSpans[0].spans[0];
 
           expect(sentSpan).to.have.property('traceId');
@@ -896,8 +896,8 @@ describe('tracing/spanBuffer', () => {
 
           expect(downstreamConnectionStub.sendSpans.callCount).to.equal(2);
 
-          const payload1 = downstreamConnectionStub.sendSpans.getCall(0).args[0];
-          const payload2 = downstreamConnectionStub.sendSpans.getCall(1).args[0];
+          const payload1 = downstreamConnectionStub.sendSpans.getCall(0).args[0].spans;
+          const payload2 = downstreamConnectionStub.sendSpans.getCall(1).args[0].spans;
 
           expect(payload1.resourceSpans[0].scopeSpans[0].spans).to.have.lengthOf(1);
           expect(payload2.resourceSpans[0].scopeSpans[0].spans).to.have.lengthOf(1);
@@ -929,7 +929,7 @@ describe('tracing/spanBuffer', () => {
           spanBuffer.addSpan(errorSpan);
 
           expect(downstreamConnectionStub.sendSpans.calledOnce).to.be.true;
-          const sentPayload = downstreamConnectionStub.sendSpans.getCall(0).args[0];
+          const sentPayload = downstreamConnectionStub.sendSpans.getCall(0).args[0].spans;
           const sentSpan = sentPayload.resourceSpans[0].scopeSpans[0].spans[0];
 
           expect(sentSpan).to.have.property('traceId');
@@ -964,7 +964,7 @@ describe('tracing/spanBuffer', () => {
           spanBuffer.addSpan(span);
 
           expect(downstreamConnectionStub.sendSpans.calledOnce).to.be.true;
-          const sentPayload = downstreamConnectionStub.sendSpans.getCall(0).args[0];
+          const sentPayload = downstreamConnectionStub.sendSpans.getCall(0).args[0].spans;
           const resource = sentPayload.resourceSpans[0].resource;
 
           expect(resource).to.have.property('attributes');
@@ -1015,7 +1015,7 @@ describe('tracing/spanBuffer', () => {
             spanBuffer.addSpan(createLogSpan());
 
             expect(downstreamConnectionStub.sendLogs.calledOnce).to.be.true;
-            const sentPayload = downstreamConnectionStub.sendLogs.getCall(0).args[0];
+            const sentPayload = downstreamConnectionStub.sendLogs.getCall(0).args[0].logs;
             expect(sentPayload.resourceLogs).to.have.lengthOf(1);
 
             const logRecords = sentPayload.resourceLogs[0].scopeLogs[0].logRecords;
@@ -1044,11 +1044,11 @@ describe('tracing/spanBuffer', () => {
             expect(downstreamConnectionStub.sendSpans.calledOnce).to.be.true;
             expect(downstreamConnectionStub.sendLogs.calledOnce).to.be.true;
 
-            const traces = downstreamConnectionStub.sendSpans.getCall(0).args[0];
+            const traces = downstreamConnectionStub.sendSpans.getCall(0).args[0].spans;
             expect(traces.resourceSpans[0].scopeSpans[0].spans).to.have.lengthOf(1);
             expect(traces.resourceSpans[0].scopeSpans[0].spans[0].name).to.not.match(/^log\./);
 
-            const logs = downstreamConnectionStub.sendLogs.getCall(0).args[0];
+            const logs = downstreamConnectionStub.sendLogs.getCall(0).args[0].logs;
             expect(logs.resourceLogs[0].scopeLogs[0].logRecords).to.have.lengthOf(2);
           });
 
@@ -1060,18 +1060,18 @@ describe('tracing/spanBuffer', () => {
           });
 
           it('should restore log spans in the buffer if sending the logs failed', () => {
-            downstreamConnectionStub.sendLogs.callsFake((_logs, cb) => cb(new Error('failed')));
+            downstreamConnectionStub.sendLogs.callsFake(options => options.cb(new Error('failed')));
 
             spanBuffer.addSpan(createLogSpan());
             expect(downstreamConnectionStub.sendLogs.calledOnce).to.be.true;
 
             downstreamConnectionStub.sendLogs.resetHistory();
-            downstreamConnectionStub.sendLogs.callsFake((_logs, cb) => cb());
+            downstreamConnectionStub.sendLogs.callsFake(options => options.cb());
             spanBuffer.addSpan(createLogSpan({ s: '1234567895' }));
 
             expect(downstreamConnectionStub.sendLogs.calledOnce).to.be.true;
             const logRecords =
-              downstreamConnectionStub.sendLogs.getCall(0).args[0].resourceLogs[0].scopeLogs[0].logRecords;
+              downstreamConnectionStub.sendLogs.getCall(0).args[0].logs.resourceLogs[0].scopeLogs[0].logRecords;
             expect(logRecords).to.have.lengthOf(2);
           });
 

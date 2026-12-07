@@ -43,6 +43,8 @@ const dispatcher = require('./dispatcher');
  * @property {(options: { logs: *, target?: import('./dispatcher').ExportTarget, cb: (error?: Error) => void })
  * => void} sendLogs
  * @property {(options: { data: *, target?: import('./dispatcher').ExportTarget, cb: Function }) => void} sendMetrics
+ * @property {(bundle: { spans: *, metrics: * }, finalLambdaRequest: boolean, cb: (error?: Error) => void) => void}
+ * [sendBundle]
  * @property {(eventData: Event, cb: (...args: *) => *) => void} sendEvent
  */
 
@@ -86,7 +88,7 @@ function init(config, downstreamConnection, processIdentityProvider) {
   util.init(config);
   util.hasThePackageBeenInitializedTooLate.activate();
   secrets.init(config);
-  dispatcher.init(config, downstreamConnection);
+  dispatcher.init(config, downstreamConnection, processIdentityProvider);
   tracing.init(config, processIdentityProvider);
 }
 

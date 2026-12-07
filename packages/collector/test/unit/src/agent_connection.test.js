@@ -278,18 +278,22 @@ describe('agent connection/export endpoints', function () {
       initAgentConnection();
       responseQueue.push({ statusCode: 200, body: '' });
 
-      agentConnection.sendSpans([{ n: 'span', k: 1 }], err => {
-        expect(err).to.not.exist;
-        expect(requests).to.have.lengthOf(1);
-        expect(requests[0].options).to.include({
-          host: '127.0.0.1',
-          port: 42699,
-          path: '/com.instana.plugin.nodejs/traces.4711',
-          method: 'POST'
-        });
-        expect(requests[0].options.headers['Content-Type']).to.equal('application/json; charset=UTF-8');
-        expect(JSON.parse(requests[0].payload.toString())).to.deep.equal([{ n: 'span', k: 1 }]);
-        done();
+      agentConnection.sendSpans({
+        spans: [{ n: 'span', k: 1 }],
+        target: { path: '/com.instana.plugin.nodejs/traces.4711' },
+        cb: err => {
+          expect(err).to.not.exist;
+          expect(requests).to.have.lengthOf(1);
+          expect(requests[0].options).to.include({
+            host: '127.0.0.1',
+            port: 42699,
+            path: '/com.instana.plugin.nodejs/traces.4711',
+            method: 'POST'
+          });
+          expect(requests[0].options.headers['Content-Type']).to.equal('application/json; charset=UTF-8');
+          expect(JSON.parse(requests[0].payload.toString())).to.deep.equal([{ n: 'span', k: 1 }]);
+          done();
+        }
       });
     });
 
@@ -297,11 +301,15 @@ describe('agent connection/export endpoints', function () {
       initAgentConnection({ tracing: { otlp: { enabled: true, port: 4318 } } });
       responseQueue.push({ statusCode: 200, body: '' });
 
-      agentConnection.sendSpans([{ n: 'span', k: 1 }], err => {
-        expect(err).to.not.exist;
-        expect(requests[0].options.port).to.equal(42699);
-        expect(requests[0].options.path).to.equal('/com.instana.plugin.nodejs/traces.4711');
-        done();
+      agentConnection.sendSpans({
+        spans: [{ n: 'span', k: 1 }],
+        target: { path: '/com.instana.plugin.nodejs/traces.4711' },
+        cb: err => {
+          expect(err).to.not.exist;
+          expect(requests[0].options.port).to.equal(42699);
+          expect(requests[0].options.path).to.equal('/com.instana.plugin.nodejs/traces.4711');
+          done();
+        }
       });
     });
 
@@ -309,9 +317,10 @@ describe('agent connection/export endpoints', function () {
       initAgentConnection();
       responseQueue.push({ statusCode: 200, body: '' });
 
-      agentConnection.sendSpans(
-        [{ n: 'span', k: 1 }],
-        err => {
+      agentConnection.sendSpans({
+        spans: [{ n: 'span', k: 1 }],
+        target: otlpTarget('traces'),
+        cb: err => {
           expect(err).to.not.exist;
           expect(requests).to.have.lengthOf(1);
           expect(requests[0].options).to.include({
@@ -323,38 +332,37 @@ describe('agent connection/export endpoints', function () {
           expect(requests[0].options.headers['Content-Type']).to.equal('application/json; charset=UTF-8');
           expect(JSON.parse(requests[0].payload.toString())).to.deep.equal([{ n: 'span', k: 1 }]);
           done();
-        },
-        otlpTarget('traces')
-      );
+        }
+      });
     });
 
     it('should report request failures with the target path in the error message', done => {
       initAgentConnection();
       failNextRequestWith(new Error('connection refused'));
 
-      agentConnection.sendSpans(
-        [{ n: 'span', k: 1 }],
-        err => {
+      agentConnection.sendSpans({
+        spans: [{ n: 'span', k: 1 }],
+        target: otlpTarget('traces'),
+        cb: err => {
           expect(err).to.exist;
           expect(err.message).to.equal('Send data to agent via POST /v1/traces. Request failed: connection refused');
           done();
-        },
-        otlpTarget('traces')
-      );
+        }
+      });
     });
 
     it('should ignore 404 responses for traces on a custom target', done => {
       initAgentConnection();
       responseQueue.push({ statusCode: 404, body: '' });
 
-      agentConnection.sendSpans(
-        [{ n: 'span', k: 1 }],
-        err => {
+      agentConnection.sendSpans({
+        spans: [{ n: 'span', k: 1 }],
+        target: otlpTarget('traces'),
+        cb: err => {
           expect(err).to.not.exist;
           done();
-        },
-        otlpTarget('traces')
-      );
+        }
+      });
     });
   });
 
@@ -364,11 +372,15 @@ describe('agent connection/export endpoints', function () {
     it('should not send logs without an export target, because the agent has no native logs endpoint', done => {
       initAgentConnection();
 
-      agentConnection.sendLogs(otlpLogs, err => {
-        expect(err).to.exist;
-        expect(err.message).to.equal('Cannot send logs without an export target path.');
-        expect(requests).to.have.lengthOf(0);
-        done();
+      agentConnection.sendLogs({
+        logs: otlpLogs,
+        target: null,
+        cb: err => {
+          expect(err).to.exist;
+          expect(err.message).to.equal('Cannot send logs without an export target path.');
+          expect(requests).to.have.lengthOf(0);
+          done();
+        }
       });
     });
 
@@ -376,24 +388,25 @@ describe('agent connection/export endpoints', function () {
       initAgentConnection();
       responseQueue.push({ statusCode: 200, body: '' });
 
-      agentConnection.sendLogs(
-        otlpLogs,
-        err => {
+      agentConnection.sendLogs({
+        logs: otlpLogs,
+        target: { path: '/v1/logs' },
+        cb: err => {
           expect(err).to.not.exist;
           expect(requests[0].options).to.include({ port: 42699, path: '/v1/logs' });
           done();
-        },
-        { path: '/v1/logs' }
-      );
+        }
+      });
     });
 
     it('should use path and port of the export target', done => {
       initAgentConnection();
       responseQueue.push({ statusCode: 200, body: '' });
 
-      agentConnection.sendLogs(
-        otlpLogs,
-        err => {
+      agentConnection.sendLogs({
+        logs: otlpLogs,
+        target: otlpTarget('logs'),
+        cb: err => {
           expect(err).to.not.exist;
           expect(requests).to.have.lengthOf(1);
           expect(requests[0].options).to.include({
@@ -405,58 +418,61 @@ describe('agent connection/export endpoints', function () {
           expect(requests[0].options.headers['Content-Type']).to.equal('application/json; charset=UTF-8');
           expect(JSON.parse(requests[0].payload.toString())).to.deep.equal(otlpLogs);
           done();
-        },
-        otlpTarget('logs')
-      );
+        }
+      });
     });
 
     it('should report request failures with the target path in the error message', done => {
       initAgentConnection();
       failNextRequestWith(new Error('connection refused'));
 
-      agentConnection.sendLogs(
-        otlpLogs,
-        err => {
+      agentConnection.sendLogs({
+        logs: otlpLogs,
+        target: otlpTarget('logs'),
+        cb: err => {
           expect(err).to.exist;
           expect(err.message).to.equal('Send data to agent via POST /v1/logs. Request failed: connection refused');
           done();
-        },
-        otlpTarget('logs')
-      );
+        }
+      });
     });
 
     it('should ignore 404 responses for logs', done => {
       initAgentConnection();
       responseQueue.push({ statusCode: 404, body: '' });
 
-      agentConnection.sendLogs(
-        otlpLogs,
-        err => {
+      agentConnection.sendLogs({
+        logs: otlpLogs,
+        target: otlpTarget('logs'),
+        cb: err => {
           expect(err).to.not.exist;
           done();
-        },
-        otlpTarget('logs')
-      );
+        }
+      });
     });
   });
 
   describe('sendMetrics', () => {
-    it('should use the Instana metrics endpoint by default', done => {
+    it('should use the path supplied by the dispatcher', done => {
       initAgentConnection();
       responseQueue.push({ statusCode: 200, body: '["ok"]' });
 
-      agentConnection.sendMetrics({ m: 1 }, (err, body) => {
-        expect(err).to.not.exist;
-        expect(body).to.deep.equal(['ok']);
-        expect(requests).to.have.lengthOf(1);
-        expect(requests[0].options).to.include({
-          host: '127.0.0.1',
-          port: 42699,
-          path: '/com.instana.plugin.nodejs.4711',
-          method: 'POST'
-        });
-        expect(JSON.parse(requests[0].payload.toString())).to.deep.equal({ m: 1 });
-        done();
+      agentConnection.sendMetrics({
+        data: { m: 1 },
+        target: { path: '/com.instana.plugin.nodejs.4711' },
+        cb: (err, body) => {
+          expect(err).to.not.exist;
+          expect(body).to.deep.equal(['ok']);
+          expect(requests).to.have.lengthOf(1);
+          expect(requests[0].options).to.include({
+            host: '127.0.0.1',
+            port: 42699,
+            path: '/com.instana.plugin.nodejs.4711',
+            method: 'POST'
+          });
+          expect(JSON.parse(requests[0].payload.toString())).to.deep.equal({ m: 1 });
+          done();
+        }
       });
     });
 
@@ -464,9 +480,10 @@ describe('agent connection/export endpoints', function () {
       initAgentConnection();
       responseQueue.push({ statusCode: 200, body: '[]' });
 
-      agentConnection.sendMetrics(
-        { resourceMetrics: [] },
-        (err, body) => {
+      agentConnection.sendMetrics({
+        data: { resourceMetrics: [] },
+        target: otlpTarget('metrics'),
+        cb: (err, body) => {
           expect(err).to.not.exist;
           expect(body).to.deep.equal([]);
           expect(requests).to.have.lengthOf(1);
@@ -479,39 +496,42 @@ describe('agent connection/export endpoints', function () {
           expect(requests[0].options.headers['Content-Type']).to.equal('application/json; charset=UTF-8');
           expect(JSON.parse(requests[0].payload.toString())).to.deep.equal({ resourceMetrics: [] });
           done();
-        },
-        otlpTarget('metrics')
-      );
+        }
+      });
     });
 
     it('should forward request errors to the callback', done => {
       initAgentConnection();
       failNextRequestWith(new Error('socket hang up'));
 
-      agentConnection.sendMetrics(
-        { resourceMetrics: [] },
-        (err, body) => {
+      agentConnection.sendMetrics({
+        data: { resourceMetrics: [] },
+        target: otlpTarget('metrics'),
+        cb: (err, body) => {
           expect(err).to.exist;
           expect(body).to.equal(null);
           expect(err.message).to.equal('Send data to agent via POST /v1/metrics. Request failed: socket hang up');
           expect(logger.error).to.not.have.been.called;
           done();
-        },
-        otlpTarget('metrics')
-      );
+        }
+      });
     });
 
     it('should not log default metrics errors', done => {
       initAgentConnection();
       failNextRequestWith(new Error('socket hang up'));
 
-      agentConnection.sendMetrics({ m: 1 }, err => {
-        expect(err).to.exist;
-        expect(err.message).to.equal(
-          'Send data to agent via POST /com.instana.plugin.nodejs.4711. Request failed: socket hang up'
-        );
-        expect(logger.error).to.not.have.been.called;
-        done();
+      agentConnection.sendMetrics({
+        data: { m: 1 },
+        target: { path: '/com.instana.plugin.nodejs.4711' },
+        cb: err => {
+          expect(err).to.exist;
+          expect(err.message).to.equal(
+            'Send data to agent via POST /com.instana.plugin.nodejs.4711. Request failed: socket hang up'
+          );
+          expect(logger.error).to.not.have.been.called;
+          done();
+        }
       });
     });
 
@@ -519,33 +539,33 @@ describe('agent connection/export endpoints', function () {
       initAgentConnection();
       responseQueue.push({ statusCode: 500, body: 'boom' });
 
-      agentConnection.sendMetrics(
-        { resourceMetrics: [] },
-        (err, body) => {
+      agentConnection.sendMetrics({
+        data: { resourceMetrics: [] },
+        target: otlpTarget('metrics'),
+        cb: (err, body) => {
           expect(err).to.exist;
           expect(body).to.equal(null);
           expect(err.message).to.equal('Failed to send data to agent via POST /v1/metrics. Got status code 500.');
           expect(logger.error).to.not.have.been.called;
           done();
-        },
-        otlpTarget('metrics')
-      );
+        }
+      });
     });
 
     it('should use the port of the export target', done => {
       initAgentConnection();
       responseQueue.push({ statusCode: 200, body: '' });
 
-      agentConnection.sendMetrics(
-        { resourceMetrics: [] },
-        err => {
+      agentConnection.sendMetrics({
+        data: { resourceMetrics: [] },
+        target: { path: '/v1/metrics', port: 9999 },
+        cb: err => {
           expect(err).to.not.exist;
           expect(requests[0].options.port).to.equal(9999);
           expect(requests[0].options.path).to.equal('/v1/metrics');
           done();
-        },
-        { path: '/v1/metrics', port: 9999 }
-      );
+        }
+      });
     });
   });
 });

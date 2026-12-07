@@ -97,22 +97,12 @@ exports.AgentEventSeverity = {
  */
 
 /**
- * Instana native endpoints of the agent, used for the Instana format.
- * @type {Record<'traces' | 'metrics', () => string>}
- */
-const INSTANA_NATIVE_PATHS = {
-  traces: () => `/com.instana.plugin.nodejs/traces.${pidStore.pid}`,
-  metrics: () => `/com.instana.plugin.nodejs.${pidStore.pid}`
-};
-
-/**
- * @param {'traces' | 'metrics'} type
- * @param {import('@instana/core/src/dispatcher').ExportTarget} [target]
+ * @param {import('@instana/core/src/dispatcher').ExportTarget} target
  * @returns { {path: string, port: number} }
  */
-function resolveExportEndpoint(type, target) {
+function resolveExportEndpoint(target) {
   return {
-    path: target?.path || INSTANA_NATIVE_PATHS[type](),
+    path: target.path,
     port: target?.port || agentOpts.port
   };
 }
@@ -334,13 +324,13 @@ function checkWhetherResponseForPathIsOkay(path, cb) {
 /**
  * @param {object} options
  * @param {*} options.data
- * @param {import('@instana/core/src/dispatcher').ExportTarget} [options.target]
+ * @param {import('@instana/core/src/dispatcher').ExportTarget} options.target
  * @param {(err?: Error, body?: *) => void} options.cb
  */
 exports.sendMetrics = function sendMetrics({ data, target, cb }) {
   cb = util.atMostOnce('callback for sendMetrics', cb);
 
-  const exportTarget = resolveExportEndpoint('metrics', target);
+  const exportTarget = resolveExportEndpoint(target);
   sendData({
     ...exportTarget,
     data,
@@ -374,7 +364,7 @@ exports.sendMetrics = function sendMetrics({ data, target, cb }) {
 /**
  * @param {object} options
  * @param {Array.<InstanaBaseSpan>|Object} options.spans
- * @param {import('@instana/core/src/dispatcher').ExportTarget} [options.target]
+ * @param {import('@instana/core/src/dispatcher').ExportTarget} options.target
  * @param {(err?: Error, body?: *) => void} options.cb
  */
 exports.sendSpans = function sendSpans({ spans, target, cb }) {
@@ -394,7 +384,7 @@ exports.sendSpans = function sendSpans({ spans, target, cb }) {
     }
     cb(err);
   });
-  const exportTarget = resolveExportEndpoint('traces', target);
+  const exportTarget = resolveExportEndpoint(target);
   sendData({
     ...exportTarget,
     data: spans,
@@ -418,7 +408,7 @@ exports.sendLogs = function sendLogs({ logs, target, cb }) {
   });
 
   if (!target?.path) {
-    return setImmediate(callback.bind(null, new Error('Cannot send logs without an export target path.')));
+    return callback(new Error('Cannot send logs without an export target path.'));
   }
 
   sendData({

@@ -144,16 +144,20 @@ exports.sendBundle = function sendBundle(bundle, finalLambdaRequest, callback) {
 };
 
 /**
- * TODO: Support exporting metrics to a custom target URL.
  * @param {object} options
- * @param {*} options.metrics
+ * @param {*} options.data
  * @param {(err?: Error) => void} options.cb
  * @param {import('@instana/core/src/dispatcher').ExportTarget} [options.target]
  */
-exports.sendMetrics = function sendMetrics({ metrics, cb }) {
+exports.sendMetrics = function sendMetrics({ data, target, cb }) {
   const requestId = getRequestId();
-  logger.debug(`[${requestId}] Sending metrics to Instana (no. of metrics: ${metrics?.plugins?.length})`);
-  send({ resourcePath: '/metrics', payload: metrics, finalLambdaRequest: false, callback: cb, requestId });
+
+  if (target?.url) {
+    return sendToUrl({ target, payload: data, callback: cb, requestId });
+  }
+
+  logger.debug(`[${requestId}] Sending metrics to Instana (no. of metrics: ${data?.plugins?.length})`);
+  send({ resourcePath: '/metrics', payload: data, finalLambdaRequest: false, callback: cb, requestId });
 };
 
 /**

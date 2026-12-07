@@ -12,12 +12,12 @@ const testUtils = require('./test_util');
 describe('dispatcher', () => {
   let connection;
 
-  function init(otlpEnabled, otlpOptions = {}) {
+  function init(otlpEnabled, otlpOptions = {}, processIdentityProvider = { pid: 4711 }) {
     const config = {
       logger: testUtils.createFakeLogger(),
       tracing: { otlp: { enabled: otlpEnabled, port: 4318, ...otlpOptions } }
     };
-    dispatcher.init(config, connection);
+    dispatcher.init(config, connection, processIdentityProvider);
   }
 
   function createSpan(overrides = {}) {
@@ -47,9 +47,10 @@ describe('dispatcher', () => {
 
   beforeEach(() => {
     connection = {
-      sendSpans: sinon.stub().callsFake((_p, cb) => cb()),
-      sendLogs: sinon.stub().callsFake((_p, cb) => cb()),
-      sendMetrics: sinon.stub().callsFake((_p, cb) => cb()),
+      sendBundle: sinon.stub().callsFake((_bundle, _finalLambdaRequest, cb) => cb()),
+      sendSpans: sinon.stub().callsFake(options => options.cb()),
+      sendLogs: sinon.stub().callsFake(options => options.cb()),
+      sendMetrics: sinon.stub().callsFake(options => options.cb()),
       sendEvent: sinon.stub().callsFake((_event, cb) => cb())
     };
   });
@@ -57,14 +58,51 @@ describe('dispatcher', () => {
   describe('instana format', () => {
     beforeEach(() => init(false));
 
-    it('should send spans in Instana format via sendSpans without an export target', done => {
+    it('should forward the Lambda bundle unchanged and preserve the final-request flag', done => {
+      const bundle = { spans: [createSpan()], metrics: { plugins: [] } };
+
+      dispatcher.exportBundle(bundle, true, error => {
+        expect(error).to.not.exist;
+        expect(connection.sendBundle.calledOnce).to.be.true;
+        const [sentBundle, finalLambdaRequest] = connection.sendBundle.getCall(0).args;
+        expect(sentBundle).to.equal(bundle);
+        expect(finalLambdaRequest).to.be.true;
+        done();
+      });
+    });
+
+    it('should send spans in Instana format with the current PID-derived target', done => {
       dispatcher.exportSpans([createSpan()], (error, failedSpans) => {
         expect(error).to.not.exist;
         expect(failedSpans).to.deep.equal([]);
         expect(connection.sendSpans.calledOnce).to.be.true;
-        expect(connection.sendSpans.getCall(0).args[2]).to.not.exist;
-        expect(connection.sendSpans.getCall(0).args[0]).to.be.an('array').with.lengthOf(1);
+        expect(connection.sendSpans.getCall(0).args[0].target).to.deep.equal({
+          path: '/com.instana.plugin.nodejs/traces.4711'
+        });
+        expect(connection.sendSpans.getCall(0).args[0].spans).to.be.an('array').with.lengthOf(1);
         expect(connection.sendLogs.called).to.be.false;
+        done();
+      });
+    });
+
+    it('should omit collector-specific targets when no PID is available', done => {
+      init(false, {}, {});
+
+      dispatcher.exportSpans([createSpan()], () => {
+        expect(connection.sendSpans.getCall(0).args[0].target).to.not.exist;
+        done();
+      });
+    });
+
+    it('should resolve the Instana target when exporting', done => {
+      const processIdentityProvider = { pid: 1 };
+      init(false, {}, processIdentityProvider);
+      processIdentityProvider.pid = 2;
+
+      dispatcher.exportSpans([createSpan()], () => {
+        expect(connection.sendSpans.getCall(0).args[0].target).to.deep.equal({
+          path: '/com.instana.plugin.nodejs/traces.2'
+        });
         done();
       });
     });
@@ -75,7 +113,7 @@ describe('dispatcher', () => {
 
     it('should hand back all spans on failure', done => {
       const spans = [createSpan()];
-      connection.sendSpans.callsFake((_p, cb) => cb(new Error('nope')));
+      connection.sendSpans.callsFake(options => options.cb(new Error('nope')));
 
       dispatcher.exportSpans(spans, (error, failedSpans) => {
         expect(error.message).to.equal('nope');
@@ -88,21 +126,32 @@ describe('dispatcher', () => {
   describe('otlp format', () => {
     beforeEach(() => init(true));
 
+    it('should forward the Lambda bundle unchanged when OTLP is enabled', done => {
+      const bundle = { spans: [], metrics: { plugins: [] } };
+      dispatcher.exportBundle(bundle, true, error => {
+        expect(error).to.not.exist;
+        expect(connection.sendBundle.calledOnce).to.be.true;
+        expect(connection.sendBundle.getCall(0).args[0]).to.equal(bundle);
+        expect(connection.sendBundle.getCall(0).args[1]).to.be.true;
+        done();
+      });
+    });
+
     it('should split trace and log spans and send them as separate signals', done => {
       dispatcher.exportSpans([createSpan(), createLogSpan({ s: '1234567893' })], error => {
         expect(error).to.not.exist;
         expect(connection.sendSpans.calledOnce).to.be.true;
         expect(connection.sendLogs.calledOnce).to.be.true;
-        expect(connection.sendSpans.getCall(0).args[0]).to.have.property('resourceSpans');
-        expect(connection.sendLogs.getCall(0).args[0]).to.have.property('resourceLogs');
+        expect(connection.sendSpans.getCall(0).args[0].spans).to.have.property('resourceSpans');
+        expect(connection.sendLogs.getCall(0).args[0].logs).to.have.property('resourceLogs');
         done();
       });
     });
 
     it('should tell the connection where to deliver traces and logs', done => {
       dispatcher.exportSpans([createSpan(), createLogSpan({ s: '1234567893' })], () => {
-        expect(connection.sendSpans.getCall(0).args[2]).to.deep.include({ path: '/v1/traces', port: 4318 });
-        expect(connection.sendLogs.getCall(0).args[2]).to.deep.include({ path: '/v1/logs', port: 4318 });
+        expect(connection.sendSpans.getCall(0).args[0].target).to.deep.include({ path: '/v1/traces', port: 4318 });
+        expect(connection.sendLogs.getCall(0).args[0].target).to.deep.include({ path: '/v1/logs', port: 4318 });
         done();
       });
     });
@@ -111,13 +160,13 @@ describe('dispatcher', () => {
       init(true, { endpoint: 'https://otlp.example.com/', headers: { 'x-api-key': 'k' } });
 
       dispatcher.exportSpans([createSpan(), createLogSpan({ s: '1234567893' })], () => {
-        expect(connection.sendSpans.getCall(0).args[2]).to.deep.equal({
+        expect(connection.sendSpans.getCall(0).args[0].target).to.deep.equal({
           path: '/v1/traces',
           port: 4318,
           url: 'https://otlp.example.com/v1/traces',
           headers: { 'x-api-key': 'k' }
         });
-        expect(connection.sendLogs.getCall(0).args[2].url).to.equal('https://otlp.example.com/v1/logs');
+        expect(connection.sendLogs.getCall(0).args[0].target.url).to.equal('https://otlp.example.com/v1/logs');
         done();
       });
     });
@@ -140,7 +189,7 @@ describe('dispatcher', () => {
     it('should only hand back the spans of the signal that failed', done => {
       const traceSpan = createSpan();
       const logSpan = createLogSpan({ s: '1234567893' });
-      connection.sendLogs.callsFake((_p, cb) => cb(new Error('logs failed')));
+      connection.sendLogs.callsFake(options => options.cb(new Error('logs failed')));
 
       dispatcher.exportSpans([traceSpan, logSpan], (error, failedSpans) => {
         expect(error.message).to.equal('logs failed');
@@ -151,8 +200,8 @@ describe('dispatcher', () => {
 
     it('should call back exactly once when both signals fail', done => {
       const callback = sinon.spy();
-      connection.sendSpans.callsFake((_p, cb) => cb(new Error('traces failed')));
-      connection.sendLogs.callsFake((_p, cb) => cb(new Error('logs failed')));
+      connection.sendSpans.callsFake(options => options.cb(new Error('traces failed')));
+      connection.sendLogs.callsFake(options => options.cb(new Error('logs failed')));
 
       dispatcher.exportSpans([createSpan(), createLogSpan({ s: '1234567893' })], (...args) => {
         callback(...args);
@@ -185,7 +234,7 @@ describe('dispatcher', () => {
     dispatcher.activate({ tracing: { otlp: { enabled: true, port: 4999, endpoint: 'http://otel:4318' } } });
 
     dispatcher.exportSpans([createSpan()], () => {
-      expect(connection.sendSpans.getCall(0).args[2]).to.deep.include({
+      expect(connection.sendSpans.getCall(0).args[0].target).to.deep.include({
         port: 4999,
         url: 'http://otel:4318/v1/traces'
       });
@@ -198,7 +247,7 @@ describe('dispatcher', () => {
     dispatcher.activate({ tracing: { otlp: { enabled: true, port: 4318 } } });
 
     dispatcher.exportSpans([createSpan()], () => {
-      expect(connection.sendSpans.getCall(0).args[0]).to.have.property('resourceSpans');
+      expect(connection.sendSpans.getCall(0).args[0].spans).to.have.property('resourceSpans');
       done();
     });
   });
@@ -206,13 +255,15 @@ describe('dispatcher', () => {
   describe('metrics', () => {
     const metrics = { pid: 1, name: 'test-app' };
 
-    it('should send the Instana payload untransformed and without an export target', done => {
+    it('should send the Instana payload untransformed with a PID-derived target', done => {
       init(false);
 
       dispatcher.exportMetrics(metrics, () => {
         expect(connection.sendMetrics.calledOnce).to.be.true;
-        expect(connection.sendMetrics.getCall(0).args[0]).to.equal(metrics);
-        expect(connection.sendMetrics.getCall(0).args[2]).to.not.exist;
+        expect(connection.sendMetrics.getCall(0).args[0].data).to.equal(metrics);
+        expect(connection.sendMetrics.getCall(0).args[0].target).to.deep.equal({
+          path: '/com.instana.plugin.nodejs.4711'
+        });
         done();
       });
     });
@@ -221,8 +272,8 @@ describe('dispatcher', () => {
       init(true);
 
       dispatcher.exportMetrics(metrics, () => {
-        expect(connection.sendMetrics.getCall(0).args[0]).to.have.property('resourceMetrics');
-        expect(connection.sendMetrics.getCall(0).args[2]).to.deep.include({ path: '/v1/metrics', port: 4318 });
+        expect(connection.sendMetrics.getCall(0).args[0].data).to.have.property('resourceMetrics');
+        expect(connection.sendMetrics.getCall(0).args[0].target).to.deep.include({ path: '/v1/metrics', port: 4318 });
         done();
       });
     });
@@ -310,25 +361,25 @@ describe('dispatcher', () => {
       });
     });
 
-   it('should return an error when no connection is available', done => {
-     dispatcher.init(
-       {
-         logger: testUtils.createFakeLogger(),
-         tracing: {
-           otlp: {
-             enabled: false
-           }
-         }
-       },
-       undefined
-     );
+    it('should return an error when no connection is available', done => {
+      dispatcher.init(
+        {
+          logger: testUtils.createFakeLogger(),
+          tracing: {
+            otlp: {
+              enabled: false
+            }
+          }
+        },
+        undefined
+      );
 
-     dispatcher.sendEvent(event, error => {
-       expect(error).to.be.an('error');
-       expect(error.message).to.equal('No valid downstreamConnection available to send event.');
-       done();
-     });
-   });
+      dispatcher.sendEvent(event, error => {
+        expect(error).to.be.an('error');
+        expect(error.message).to.equal('No valid downstreamConnection available to send event.');
+        done();
+      });
+    });
 
     it('should return an error when the connection does not support sendEvent', done => {
       delete connection.sendEvent;
