@@ -412,8 +412,7 @@ exports.sendLogs = function sendLogs({ logs, target, cb }) {
   }
 
   sendData({
-    path: target.path,
-    port: target.port || agentOpts.port,
+    ...resolveExportEndpoint(target),
     data: logs,
     cb: callback,
     ignore404: true
