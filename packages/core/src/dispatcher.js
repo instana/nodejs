@@ -183,7 +183,7 @@ function configure(config) {
 /**
  * @param {import('./config').InstanaConfig} config
  * @param {import('.').DownstreamConnection} downstreamConnection
- * @param {import('../../collector/src/pidStore')} [processIdentityProvider]
+ * @param {import('../../collector/src/pidStore')} [_processIdentityProvider]
  */
 exports.init = function init(config, downstreamConnection, _processIdentityProvider) {
   logger = config.logger;
