@@ -143,42 +143,51 @@ exports.sendBundle = function sendBundle(bundle, finalLambdaRequest, callback) {
   send({ resourcePath: '/bundle', payload: bundle, finalLambdaRequest, callback, requestId });
 };
 
-exports.sendMetrics = function sendMetrics(metrics, callback) {
+/**
+ * TODO: Support exporting metrics to a custom target URL.
+ * @param {object} options
+ * @param {*} options.metrics
+ * @param {(err?: Error) => void} options.cb
+ * @param {import('@instana/core/src/dispatcher').ExportTarget} [options.target]
+ */
+exports.sendMetrics = function sendMetrics({ metrics, cb }) {
   const requestId = getRequestId();
   logger.debug(`[${requestId}] Sending metrics to Instana (no. of metrics: ${metrics?.plugins?.length})`);
-  send({ resourcePath: '/metrics', payload: metrics, finalLambdaRequest: false, callback, requestId });
+  send({ resourcePath: '/metrics', payload: metrics, finalLambdaRequest: false, callback: cb, requestId });
 };
 
 /**
- * @param {object} spans
- * @param {(err?: Error) => void} callback
- * @param {import('@instana/core/src/dispatcher').ExportTarget} [target]
+ * @param {object} options
+ * @param {object} options.spans
+ * @param {(err?: Error) => void} options.cb
+ * @param {import('@instana/core/src/dispatcher').ExportTarget} [options.target]
  */
-exports.sendSpans = function sendSpans(spans, callback, target) {
+exports.sendSpans = function sendSpans({ spans, target, cb }) {
   const requestId = getRequestId();
 
   if (target?.url) {
-    return sendToUrl({ target, payload: spans, callback, requestId });
+    return sendToUrl({ target, payload: spans, callback: cb, requestId });
   }
 
   logger.debug(`[${requestId}] Sending spans to Instana (no. of spans: ${spans?.length})`);
-  send({ resourcePath: '/traces', payload: spans, finalLambdaRequest: false, callback, requestId });
+  send({ resourcePath: '/traces', payload: spans, finalLambdaRequest: false, callback: cb, requestId });
 };
 
 /**
- * @param {object} logs
- * @param {(err?: Error) => void} callback
- * @param {import('@instana/core/src/dispatcher').ExportTarget} [target]
+ * @param {object} options
+ * @param {object} options.logs
+ * @param {import('@instana/core/src/dispatcher').ExportTarget} [options.target]
+ * @param {(err?: Error) => void} options.cb
  */
-exports.sendLogs = function sendLogs(logs, callback, target) {
+exports.sendLogs = function sendLogs({ logs, target, cb }) {
   const requestId = getRequestId();
 
   if (target?.url) {
-    return sendToUrl({ target, payload: logs, callback, requestId });
+    return sendToUrl({ target, payload: logs, callback: cb, requestId });
   }
 
   logger.debug(`[${requestId}] Sending logs to Instana.`);
-  send({ resourcePath: '/logs', payload: logs, finalLambdaRequest: false, callback, requestId });
+  send({ resourcePath: '/logs', payload: logs, finalLambdaRequest: false, callback: cb, requestId });
 };
 
 /**

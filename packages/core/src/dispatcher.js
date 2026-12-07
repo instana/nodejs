@@ -56,13 +56,19 @@ const instanaFormat = {
   },
 
   exportSpans(spans, cb) {
-    connection.sendSpans(instanaFormat.transformSpans(spans), error => {
-      cb(error, error ? spans : []);
+    connection.sendSpans({
+      spans: instanaFormat.transformSpans(spans),
+      cb: error => {
+        cb(error, error ? spans : []);
+      }
     });
   },
 
   exportMetrics(payload, cb) {
-    connection.sendMetrics(payload, cb);
+    connection.sendMetrics({
+      data: payload,
+      cb
+    });
   }
 };
 
@@ -82,7 +88,12 @@ const otlpFormat = {
     if (traceSpans.length > 0) {
       signals.push({
         spans: traceSpans,
-        send: done => connection.sendSpans(otlpTransformer.traces.transform(traceSpans), done, targets.traces)
+        send: done =>
+          connection.sendSpans({
+            spans: otlpTransformer.traces.transform(traceSpans),
+            cb: done,
+            target: targets.traces
+          })
       });
     }
 
@@ -90,7 +101,8 @@ const otlpFormat = {
       if (typeof connection.sendLogs === 'function') {
         signals.push({
           spans: logSpans,
-          send: done => connection.sendLogs(otlpTransformer.logs.transform(logSpans), done, targets.logs)
+          send: done =>
+            connection.sendLogs({ logs: otlpTransformer.logs.transform(logSpans), cb: done, target: targets.logs })
         });
       } else {
         logger.debug('Configured downstreamConnection has no function "sendLogs". Not transmitting log spans.');
@@ -122,7 +134,11 @@ const otlpFormat = {
   },
 
   exportMetrics(payload, cb) {
-    connection.sendMetrics(otlpTransformer.metrics.transform(payload), cb, targets.metrics);
+    connection.sendMetrics({
+      data: otlpTransformer.metrics.transform(payload),
+      target: targets.metrics,
+      cb
+    });
   }
 };
 

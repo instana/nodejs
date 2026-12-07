@@ -60,7 +60,10 @@ function sendMetrics() {
   }
 
   // TODO Maybe fargate should send _BUNDLES_?
-  backendConnector.sendMetrics(payload, onMetricsHaveBeenSent.bind(null, uncompressedPerProcessor));
+  backendConnector.sendMetrics({
+    metrics: payload,
+    cb: onMetricsHaveBeenSent.bind(null, uncompressedPerProcessor)
+  });
 }
 
 function onMetricsHaveBeenSent(transmittedPayloadPerProcessor, error) {

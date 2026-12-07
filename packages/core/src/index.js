@@ -38,9 +38,11 @@ const dispatcher = require('./dispatcher');
 /**
  * This type is based on /nodejs/packages/collector/src/agentConnection.js
  * @typedef {Object} DownstreamConnection
- * @property {(spans: *, cb: (error?: Error) => void, target?: import('./dispatcher').ExportTarget) => void} sendSpans
- * @property {(logs: *, cb: (error?: Error) => void, target?: import('./dispatcher').ExportTarget) => void} [sendLogs]
- * @property {(metrics: *, cb: Function, target?: import('./dispatcher').ExportTarget) => void} sendMetrics
+ * @property {(options: { spans: *, target?: import('./dispatcher').ExportTarget, cb: (error?: Error) => void })
+ * => void} sendSpans
+ * @property {(options: { logs: *, target?: import('./dispatcher').ExportTarget, cb: (error?: Error) => void })
+ * => void} sendLogs
+ * @property {(options: { data: *, target?: import('./dispatcher').ExportTarget, cb: Function }) => void} sendMetrics
  * @property {(eventData: Event, cb: (...args: *) => *) => void} sendEvent
  */
 

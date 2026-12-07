@@ -332,11 +332,12 @@ function checkWhetherResponseForPathIsOkay(path, cb) {
 }
 
 /**
- * @param {Object<string, *>} data
- * @param {(...args: *) => *} cb
- * @param {import('@instana/core/src/dispatcher').ExportTarget} [target]
+ * @param {object} options
+ * @param {*} options.data
+ * @param {import('@instana/core/src/dispatcher').ExportTarget} [options.target]
+ * @param {(err?: Error, body?: *) => void} options.cb
  */
-exports.sendMetrics = function sendMetrics(data, cb, target) {
+exports.sendMetrics = function sendMetrics({ data, target, cb }) {
   cb = util.atMostOnce('callback for sendMetrics', cb);
 
   const exportTarget = resolveExportEndpoint('metrics', target);
@@ -371,12 +372,12 @@ exports.sendMetrics = function sendMetrics(data, cb, target) {
 };
 
 /**
- *
- * @param {Array.<InstanaBaseSpan>|Object} spans
- * @param {(...args: *) => *} cb
- * @param {import('@instana/core/src/dispatcher').ExportTarget} [target]
+ * @param {object} options
+ * @param {Array.<InstanaBaseSpan>|Object} options.spans
+ * @param {import('@instana/core/src/dispatcher').ExportTarget} [options.target]
+ * @param {(err?: Error, body?: *) => void} options.cb
  */
-exports.sendSpans = function sendSpans(spans, cb, target) {
+exports.sendSpans = function sendSpans({ spans, target, cb }) {
   const callback = util.atMostOnce('callback for sendSpans', err => {
     if (err && !maxContentErrorHasBeenLogged && err instanceof PayloadTooLargeError) {
       if (Array.isArray(spans)) {
@@ -403,12 +404,12 @@ exports.sendSpans = function sendSpans(spans, cb, target) {
 };
 
 /**
- * Sends log records. The Instana agent has no default endpoint for logs, so an export target with a path is required.
- * @param {Object} logs
- * @param {(...args: *) => *} cb
- * @param {import('@instana/core/src/dispatcher').ExportTarget} target
+ * @param {object} options
+ * @param {Object} options.logs
+ * @param {import('@instana/core/src/dispatcher').ExportTarget} options.target
+ * @param {(err?: Error) => void} options.cb
  */
-exports.sendLogs = function sendLogs(logs, cb, target) {
+exports.sendLogs = function sendLogs({ logs, target, cb }) {
   const callback = util.atMostOnce('callback for sendLogs', err => {
     if (err) {
       logger.debug(`Failed to send logs: ${err.message}`);
