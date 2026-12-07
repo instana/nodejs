@@ -97,17 +97,6 @@ exports.AgentEventSeverity = {
  */
 
 /**
- * @param {import('@instana/core/src/dispatcher').ExportTarget} target
- * @returns { {path: string, port: number} }
- */
-function resolveExportEndpoint(target) {
-  return {
-    path: target.path,
-    port: target?.port || agentOpts.port
-  };
-}
-
-/**
  * @param {(err: Error, rawResponse?: string) => void} callback
  */
 exports.announceNodeCollector = function announceNodeCollector(callback) {
@@ -324,15 +313,19 @@ function checkWhetherResponseForPathIsOkay(path, cb) {
 /**
  * @param {object} options
  * @param {*} options.data
- * @param {import('@instana/core/src/dispatcher').ExportTarget} options.target
+ * @param {import('@instana/core/src/dispatcher').ExportTarget} [options.target]
  * @param {(err?: Error, body?: *) => void} options.cb
  */
 exports.sendMetrics = function sendMetrics({ data, target, cb }) {
   cb = util.atMostOnce('callback for sendMetrics', cb);
 
-  const exportTarget = resolveExportEndpoint(target);
+  if (!target?.path) {
+    return cb(new Error('Cannot send metrics without an export target path.'));
+  }
+
   sendData({
-    ...exportTarget,
+    path: target.path,
+    port: target.port || agentOpts.port,
     data,
     cb: (err, body) => {
       if (err) {
@@ -364,7 +357,7 @@ exports.sendMetrics = function sendMetrics({ data, target, cb }) {
 /**
  * @param {object} options
  * @param {Array.<InstanaBaseSpan>|Object} options.spans
- * @param {import('@instana/core/src/dispatcher').ExportTarget} options.target
+ * @param {import('@instana/core/src/dispatcher').ExportTarget} [options.target]
  * @param {(err?: Error, body?: *) => void} options.cb
  */
 exports.sendSpans = function sendSpans({ spans, target, cb }) {
@@ -384,9 +377,14 @@ exports.sendSpans = function sendSpans({ spans, target, cb }) {
     }
     cb(err);
   });
-  const exportTarget = resolveExportEndpoint(target);
+
+  if (!target?.path) {
+    return callback(new Error('Cannot send spans without an export target path.'));
+  }
+
   sendData({
-    ...exportTarget,
+    path: target.path,
+    port: target.port || agentOpts.port,
     data: spans,
     cb: callback,
     ignore404: true
@@ -412,7 +410,8 @@ exports.sendLogs = function sendLogs({ logs, target, cb }) {
   }
 
   sendData({
-    ...resolveExportEndpoint(target),
+    path: target.path,
+    port: target.port || agentOpts.port,
     data: logs,
     cb: callback,
     ignore404: true

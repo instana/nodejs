@@ -1086,6 +1086,82 @@ describe('tracing/spanBuffer', () => {
     });
   });
 
+  describe('retry and buffer limits', () => {
+    let clock;
+
+    beforeEach(() => {
+      clock = sinon.useFakeTimers();
+
+      downstreamConnectionStub = {
+        sendSpans: sinon.stub(),
+        sendMetrics: sinon.stub()
+      };
+
+      initSpanBuffer(
+        {
+          logger: testUtils.createFakeLogger(),
+          tracing: {
+            maxBufferedSpans: 2,
+            forceTransmissionStartingAt: 500,
+            initialTransmissionDelay: 1000,
+            transmissionDelay: 100,
+            spanBatchingEnabled: false,
+            otlp: {
+              enabled: false
+            }
+          }
+        },
+        downstreamConnectionStub
+      );
+      spanBuffer.activate({ tracing: { spanBatchingEnabled: false } });
+    });
+
+    afterEach(() => {
+      spanBuffer.deactivate();
+      clock.restore();
+    });
+
+    it('retries failed spans after the transmission delay', () => {
+      downstreamConnectionStub.sendSpans.onFirstCall().callsFake(({ cb }) => cb(new Error('failed')));
+      downstreamConnectionStub.sendSpans.onSecondCall().callsFake(({ cb }) => cb());
+      spanBuffer.setTransmitImmediate(true);
+
+      spanBuffer.addSpan(createSpan(0, 5, '1'));
+
+      expect(downstreamConnectionStub.sendSpans.calledOnce).to.be.true;
+      const firstAttempt = downstreamConnectionStub.sendSpans.firstCall.args[0].spans;
+      expect(spanBuffer.isEmpty()).to.be.false;
+
+      clock.tick(99);
+      expect(downstreamConnectionStub.sendSpans.calledOnce).to.be.true;
+
+      clock.tick(1);
+      expect(downstreamConnectionStub.sendSpans.calledTwice).to.be.true;
+      expect(downstreamConnectionStub.sendSpans.secondCall.args[0].spans).to.deep.equal(firstAttempt);
+      expect(spanBuffer.isEmpty()).to.be.true;
+    });
+
+    it('drops the oldest failed spans when the retry buffer exceeds its limit', () => {
+      downstreamConnectionStub.sendSpans.onFirstCall().callsFake(({ cb }) => cb(new Error('failed')));
+      downstreamConnectionStub.sendSpans.onSecondCall().callsFake(({ cb }) => cb());
+
+      spanBuffer.addSpan(createSpan(0, 5, '1'));
+      spanBuffer.addSpan(createSpan(5, 5, '2'));
+      spanBuffer.addSpan(createSpan(10, 5, '3'));
+      spanBuffer.setTransmitImmediate(true);
+      spanBuffer.addSpan(createSpan(15, 5, '4'));
+
+      expect(downstreamConnectionStub.sendSpans.calledOnce).to.be.true;
+      const failedAttempt = downstreamConnectionStub.sendSpans.firstCall.args[0].spans;
+      expect(failedAttempt).to.have.lengthOf(4);
+
+      clock.tick(100);
+
+      expect(downstreamConnectionStub.sendSpans.calledTwice).to.be.true;
+      expect(downstreamConnectionStub.sendSpans.secondCall.args[0].spans).to.deep.equal(failedAttempt.slice(-2));
+    });
+  });
+
   function timestamp(offset) {
     return start + offset;
   }

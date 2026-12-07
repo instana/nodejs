@@ -274,6 +274,21 @@ describe('agent connection/export endpoints', function () {
   }
 
   describe('sendSpans', () => {
+    it('should report an error without an export target path', done => {
+      initAgentConnection();
+
+      agentConnection.sendSpans({
+        spans: [{ n: 'span', k: 1 }],
+        target: undefined,
+        cb: err => {
+          expect(err).to.exist;
+          expect(err.message).to.equal('Cannot send spans without an export target path.');
+          expect(requests).to.have.lengthOf(0);
+          done();
+        }
+      });
+    });
+
     it('should use the Instana traces endpoint by default', done => {
       initAgentConnection();
       responseQueue.push({ statusCode: 200, body: '' });
@@ -453,6 +468,21 @@ describe('agent connection/export endpoints', function () {
   });
 
   describe('sendMetrics', () => {
+    it('should report an error without an export target path', done => {
+      initAgentConnection();
+
+      agentConnection.sendMetrics({
+        data: {},
+        target: undefined,
+        cb: err => {
+          expect(err).to.exist;
+          expect(err.message).to.equal('Cannot send metrics without an export target path.');
+          expect(requests).to.have.lengthOf(0);
+          done();
+        }
+      });
+    });
+
     it('should use the path supplied by the dispatcher', done => {
       initAgentConnection();
       responseQueue.push({ statusCode: 200, body: '["ok"]' });
