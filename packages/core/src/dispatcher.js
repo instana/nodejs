@@ -219,3 +219,19 @@ exports.exportMetrics = function exportMetrics(payload, cb) {
 
   format.exportMetrics(payload, cb);
 };
+
+/**
+ * @param {any} event
+ * @param {(error?: Error) => void} cb
+ */
+exports.sendEvent = function sendEvent(event, cb) {
+  if (!connection) {
+    return cb(new Error('No valid downstreamConnection available to send event.'));
+  }
+
+  if (typeof connection.sendEvent !== 'function') {
+    return cb(new Error('Configured downstreamConnection has no function "sendEvent".'));
+  }
+
+  connection.sendEvent(event, cb);
+};

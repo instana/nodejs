@@ -49,7 +49,8 @@ describe('dispatcher', () => {
     connection = {
       sendSpans: sinon.stub().callsFake((_p, cb) => cb()),
       sendLogs: sinon.stub().callsFake((_p, cb) => cb()),
-      sendMetrics: sinon.stub().callsFake((_p, cb) => cb())
+      sendMetrics: sinon.stub().callsFake((_p, cb) => cb()),
+      sendEvent: sinon.stub().callsFake((_event, cb) => cb())
     };
   });
 
@@ -273,6 +274,70 @@ describe('dispatcher', () => {
             done();
           });
         });
+      });
+    });
+  });
+
+  describe('events', () => {
+    const event = {
+      title: 'Unhandled promise rejection',
+      text: 'Something went wrong',
+      severity: 5
+    };
+
+    [false, true].forEach(otlpEnabled => {
+      describe(otlpEnabled ? 'otlp format' : 'instana format', () => {
+        beforeEach(() => init(otlpEnabled));
+
+        it('should forward events to the connection without transformation', done => {
+          dispatcher.sendEvent(event, error => {
+            expect(error).to.not.exist;
+            expect(connection.sendEvent.calledOnce).to.be.true;
+            expect(connection.sendEvent.getCall(0).args[0]).to.equal(event);
+            done();
+          });
+        });
+
+        it('should propagate errors from the connection', done => {
+          const sendError = new Error('event sending failed');
+          connection.sendEvent.callsFake((_event, cb) => cb(sendError));
+
+          dispatcher.sendEvent(event, error => {
+            expect(error).to.equal(sendError);
+            done();
+          });
+        });
+      });
+    });
+
+   it('should return an error when no connection is available', done => {
+     dispatcher.init(
+       {
+         logger: testUtils.createFakeLogger(),
+         tracing: {
+           otlp: {
+             enabled: false
+           }
+         }
+       },
+       undefined
+     );
+
+     dispatcher.sendEvent(event, error => {
+       expect(error).to.be.an('error');
+       expect(error.message).to.equal('No valid downstreamConnection available to send event.');
+       done();
+     });
+   });
+
+    it('should return an error when the connection does not support sendEvent', done => {
+      delete connection.sendEvent;
+      init(false);
+
+      dispatcher.sendEvent(event, error => {
+        expect(error).to.be.an('error');
+        expect(error.message).to.equal('Configured downstreamConnection has no function "sendEvent".');
+        done();
       });
     });
   });
