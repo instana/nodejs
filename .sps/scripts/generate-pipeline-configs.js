@@ -1318,7 +1318,7 @@ function toPrConfig(prConfig) {
 // Convert a pr config to a main config by swapping pr-code-checks → code-build task names.
 // Strips the COS upload block from all task scripts — coverage upload is PR-only.
 // Appends a GitHub commit status call after each test script.
-function toMainConfig(prConfig, context = 'sps/main/$TASK_NAME') {
+function toMainConfig(prConfig, context = 'sps/main/$TASK_NAME', pipelineName = 'Main pipeline') {
   const UPLOAD_MARKER = '# upload executed test files to COS for coverage verification';
   const EXIT_MARKER = 'exit $LAST_EXIT';
 
@@ -1348,7 +1348,9 @@ function toMainConfig(prConfig, context = 'sps/main/$TASK_NAME') {
       '    -H "Authorization: Bearer $GH_TOKEN" \\',
       '    -H "Accept: application/vnd.github+json" \\',
       '    -H "Content-Type: application/json" \\',
-      '    -d "{\\"state\\":\\"$STATUS\\",\\"target_url\\":\\"$PIPELINE_RUN_URL\\",\\"description\\":\\"Main pipeline $STATUS (Node ${node_version%%.*})\\",\\"context\\":\\"' +
+      '    -d "{\\"state\\":\\"$STATUS\\",\\"target_url\\":\\"$PIPELINE_RUN_URL\\",\\"description\\":\\"' +
+        pipelineName +
+        ' $STATUS (Node ${node_version%%.*})\\",\\"context\\":\\"' +
         context +
         '\\"}")',
       '  CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)',
@@ -1389,6 +1391,10 @@ function toMainConfig(prConfig, context = 'sps/main/$TASK_NAME') {
   main.tasks = { 'code-checks': { when: false }, ...main.tasks };
 
   return main;
+}
+
+function toManualConfig(prConfig) {
+  return toMainConfig(prConfig, 'sps/manual/${node_version%%.*}/$TASK_NAME', 'Manual pipeline');
 }
 
 const SIMPLE_TARGETS = {
@@ -1490,7 +1496,7 @@ function generateOne(t) {
       }
     }
     const prConfig = baseConfig(fanOutTasks);
-    writeConfig(t, prConfig, toMainConfig(prConfig), toMainConfig(prConfig, 'sps/main/${node_version%%.*}/$TASK_NAME'));
+    writeConfig(t, prConfig, toMainConfig(prConfig), toManualConfig(prConfig));
   } else if (t === 'collector-metrics') {
     const { taskName, task } = buildCollectorTask(
       'collector-metrics',
@@ -1499,7 +1505,7 @@ function generateOne(t) {
       []
     );
     const prConfig = baseConfig({ [taskName]: task });
-    writeConfig(t, prConfig, toMainConfig(prConfig), toMainConfig(prConfig, 'sps/main/${node_version%%.*}/$TASK_NAME'));
+    writeConfig(t, prConfig, toMainConfig(prConfig), toManualConfig(prConfig));
   } else if (t === 'collector-misc-and-unit') {
     // Groups are defined in packages/collector/test/integration/misc/.split
     // (JSON object: { "group-name": ["subdir", ...], ... }).
@@ -1594,7 +1600,7 @@ function generateOne(t) {
       fanOutTasks[taskName] = task;
     }
     const prConfig = baseConfig(fanOutTasks);
-    writeConfig(t, prConfig, toMainConfig(prConfig), toMainConfig(prConfig, 'sps/main/${node_version%%.*}/$TASK_NAME'));
+    writeConfig(t, prConfig, toMainConfig(prConfig), toManualConfig(prConfig));
   } else if (GROUP_TARGETS[t]) {
     const members = GROUP_TARGETS[t];
     const fanOutTasks = {};
@@ -1611,14 +1617,14 @@ function generateOne(t) {
       );
     }
     const prConfig = baseConfig(fanOutTasks);
-    writeConfig(t, prConfig, toMainConfig(prConfig), toMainConfig(prConfig, 'sps/main/${node_version%%.*}/$TASK_NAME'));
+    writeConfig(t, prConfig, toMainConfig(prConfig), toManualConfig(prConfig));
   } else if (t === 'pr-general') {
     const prConfig = baseConfig(buildGeneralTasks());
     writeConfig(
       'general',
       prConfig,
       toMainConfig(prConfig),
-      toMainConfig(prConfig, 'sps/main/${node_version%%.*}/$TASK_NAME')
+      toManualConfig(prConfig)
     );
   } else if (t === 'pr-verify') {
     // Count expected GitHub check-runs from all other PR pipeline configs.
@@ -2203,7 +2209,7 @@ function generateOne(t) {
       [`pr-code-checks-${t}`]: buildSimpleTask(t, displayName, script, needs, extraEnv, false, needsRebuild)
     };
     const prConfig = baseConfig(fanOutTasks);
-    writeConfig(t, prConfig, toMainConfig(prConfig), toMainConfig(prConfig, 'sps/main/${node_version%%.*}/$TASK_NAME'));
+    writeConfig(t, prConfig, toMainConfig(prConfig), toManualConfig(prConfig));
   } else {
     console.error(`Unknown target: ${t}`);
     process.exit(1);
