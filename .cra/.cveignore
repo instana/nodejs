@@ -136,10 +136,6 @@
     "alwaysOmit": true
   },
   {
-    "cve": "CVE-2026-140242",
-    "alwaysOmit": true
-  },
-  {
     "cve": "CVE-2026-140230",
     "alwaysOmit": true
   },
