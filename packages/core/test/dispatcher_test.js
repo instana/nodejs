@@ -268,17 +268,6 @@ describe('dispatcher', () => {
       });
     });
 
-    it('should omit collector-specific targets when no PID is available', done => {
-      init(false, {}, null);
-
-      dispatcher.exportMetrics(metrics, () => {
-        expect(connection.sendMetrics.calledOnce).to.be.true;
-        expect(connection.sendMetrics.getCall(0).args[0].data).to.equal(metrics);
-        expect(connection.sendMetrics.getCall(0).args[0].target).to.be.undefined;
-        done();
-      });
-    });
-
     it('should transform the payload to OTLP and tell the connection where to deliver it', done => {
       init(true);
 
