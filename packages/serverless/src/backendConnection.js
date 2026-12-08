@@ -143,17 +143,126 @@ exports.sendBundle = function sendBundle(bundle, finalLambdaRequest, callback) {
   send({ resourcePath: '/bundle', payload: bundle, finalLambdaRequest, callback, requestId });
 };
 
-exports.sendMetrics = function sendMetrics(metrics, callback) {
+/**
+ * @param {object} options
+ * @param {*} options.data
+ * @param {(err?: Error) => void} options.cb
+ * @param {import('@instana/core/src/dispatcher').ExportTarget} [options.target]
+ */
+exports.sendMetrics = function sendMetrics({ data, target, cb }) {
   const requestId = getRequestId();
-  logger.debug(`[${requestId}] Sending metrics to Instana (no. of metrics: ${metrics?.plugins?.length})`);
-  send({ resourcePath: '/metrics', payload: metrics, finalLambdaRequest: false, callback, requestId });
+
+  if (target?.url) {
+    return sendToUrl({ target, payload: data, callback: cb, requestId });
+  }
+
+  logger.debug(`[${requestId}] Sending metrics to Instana (no. of metrics: ${data?.plugins?.length})`);
+  send({ resourcePath: '/metrics', payload: data, finalLambdaRequest: false, callback: cb, requestId });
 };
 
-exports.sendSpans = function sendSpans(spans, callback) {
+/**
+ * @param {object} options
+ * @param {object} options.spans
+ * @param {(err?: Error) => void} options.cb
+ * @param {import('@instana/core/src/dispatcher').ExportTarget} [options.target]
+ */
+exports.sendSpans = function sendSpans({ spans, target, cb }) {
   const requestId = getRequestId();
+
+  if (target?.url) {
+    return sendToUrl({ target, payload: spans, callback: cb, requestId });
+  }
+
   logger.debug(`[${requestId}] Sending spans to Instana (no. of spans: ${spans?.length})`);
-  send({ resourcePath: '/traces', payload: spans, finalLambdaRequest: false, callback, requestId });
+  send({ resourcePath: '/traces', payload: spans, finalLambdaRequest: false, callback: cb, requestId });
 };
+
+/**
+ * @param {object} options
+ * @param {object} options.logs
+ * @param {import('@instana/core/src/dispatcher').ExportTarget} [options.target]
+ * @param {(err?: Error) => void} options.cb
+ */
+exports.sendLogs = function sendLogs({ logs, target, cb }) {
+  const requestId = getRequestId();
+
+  if (target?.url) {
+    return sendToUrl({ target, payload: logs, callback: cb, requestId });
+  }
+
+  logger.debug(`[${requestId}] Sending logs to Instana.`);
+  send({ resourcePath: '/logs', payload: logs, finalLambdaRequest: false, callback: cb, requestId });
+};
+
+/**
+ * @param {{
+ *   target: import('@instana/core/src/dispatcher').ExportTarget,
+ *   payload: object,
+ *   callback: (err?: Error) => void,
+ *   requestId: string
+ * }} params
+ */
+function sendToUrl({ target, payload, callback, requestId }) {
+  let callbackWasCalled = false;
+  const handleCallback = err => {
+    if (callbackWasCalled) return;
+    callbackWasCalled = true;
+    callback(err);
+  };
+
+  let url;
+  try {
+    url = new URL(target.url);
+  } catch (e) {
+    logger.warn(`[${requestId}] The export URL ${target.url} is not well-formed. Not sending data.`);
+    return handleCallback(e);
+  }
+
+  const isHttps = url.protocol === 'https:';
+  const transport = isHttps ? uninstrumented.https : uninstrumented.http;
+  const serializedPayload = JSON.stringify(payload);
+
+  logger.debug(`[${requestId}] Sending data directly to ${url.hostname}${url.pathname}.`);
+
+  const req = transport.request({
+    hostname: url.hostname,
+    port: url.port || (isHttps ? 443 : 80),
+    path: url.pathname + url.search,
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...target.headers,
+      'Content-Length': Buffer.byteLength(serializedPayload)
+    },
+    timeout: options.backendTimeout,
+    agent: proxyAgent && isHttps ? proxyAgent : undefined,
+    rejectUnauthorized: !disableCaCheck
+  });
+
+  req.on('response', res => {
+    res.resume();
+
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      logger.debug(`[${requestId}] ${url.hostname}${url.pathname} accepted the data (${res.statusCode}).`);
+      return handleCallback();
+    }
+
+    handleCallback(new Error(`${url.hostname}${url.pathname} responded with status code ${res.statusCode}.`));
+  });
+
+  req.on('timeout', () => {
+    logger.debug(`[${requestId}] Timeout while sending data to ${url.hostname}${url.pathname}.`);
+    destroyRequest(req);
+    handleCallback(new Error(`Timeout while sending data to ${url.hostname}${url.pathname}.`));
+  });
+
+  req.on('error', e => {
+    logger.debug(`[${requestId}] Error while sending data to ${url.hostname}${url.pathname}: ${e?.message}`);
+    handleCallback(e);
+  });
+
+  req.end(serializedPayload);
+}
 
 let heartbeatInterval;
 let heartbeatIsActive = false;

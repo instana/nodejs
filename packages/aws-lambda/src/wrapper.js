@@ -17,7 +17,7 @@ const triggers = require('./triggers');
 const processResult = require('./process_result');
 const captureHeaders = require('./capture_headers');
 
-const { tracing, coreConfig } = instanaCore;
+const { tracing, coreConfig, dispatcher } = instanaCore;
 const { tracingHeaders, constants, spanBuffer } = tracing;
 
 const lambdaConfigDefaults = {
@@ -450,13 +450,13 @@ function postPromise(entrySpan, error, value) {
 }
 
 function sendToBackend({ spans, metricsPayload, finalLambdaRequest, callback }) {
-  const runBackendConnector = () => {
-    return backendConnector.sendBundle({ spans, metrics: metricsPayload }, finalLambdaRequest, callback);
+  const runDispatcher = () => {
+    return dispatcher.exportBundle({ spans, metrics: metricsPayload }, finalLambdaRequest, callback);
   };
 
   // CASE: Customer uses process.env.INSTANA_AGENT_KEY
   if (!ssm.isUsed()) {
-    return runBackendConnector();
+    return runDispatcher();
   }
 
   return ssm.waitAndGetInstanaKey((err, value) => {
@@ -466,7 +466,7 @@ function sendToBackend({ spans, metricsPayload, finalLambdaRequest, callback }) 
     }
 
     environment.setInstanaAgentKey(value);
-    return runBackendConnector();
+    return runDispatcher();
   });
 }
 
