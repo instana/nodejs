@@ -142,13 +142,16 @@ class InstanaExporter {
    */
   _sendSpans(spans, resultCallback) {
     try {
-      instanaBackendConnector.sendSpans(spans, (err /* , _responseBody */) => {
-        /** @type {import('@opentelemetry/core').ExportResult} */
-        let result = { code: ExportResultCode.SUCCESS };
-        if (err) {
-          result = { code: ExportResultCode.FAILED, error: err };
+      instanaBackendConnector.sendSpans({
+        spans,
+        cb: err => {
+          /** @type {import('@opentelemetry/core').ExportResult} */
+          let result = { code: ExportResultCode.SUCCESS };
+          if (err) {
+            result = { code: ExportResultCode.FAILED, error: err };
+          }
+          resultCallback(result);
         }
-        resultCallback(result);
       });
     } catch (spansSendingError) {
       resultCallback({ code: ExportResultCode.FAILED, error: spansSendingError });

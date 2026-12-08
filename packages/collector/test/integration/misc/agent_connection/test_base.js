@@ -88,14 +88,18 @@ module.exports = function () {
   });
 
   it('should send traces to agent', done => {
-    agentConnection.sendSpans(dummySpans, () => {
-      agentControls
-        .getSpans()
-        .then(spans => {
-          expect(spans).to.deep.equal(dummySpans);
-          return done();
-        })
-        .catch(e => done(e));
+    agentConnection.sendSpans({
+      spans: dummySpans,
+      target: { path: `/com.instana.plugin.nodejs/traces.${pidStore.pid}` },
+      cb: () => {
+        agentControls
+          .getSpans()
+          .then(spans => {
+            expect(spans).to.deep.equal(dummySpans);
+            return done();
+          })
+          .catch(e => done(e));
+      }
     });
   });
 
@@ -103,17 +107,21 @@ module.exports = function () {
     const circularSpanWithoutCircularReference = Object.assign({}, circularSpan);
     delete circularSpanWithoutCircularReference.data.c.circular;
 
-    agentConnection.sendSpans(dummySpansWithCircularReference, () => {
-      agentControls
-        .getSpans()
-        .then(spans => {
-          expect(spans).to.have.lengthOf(3);
-          expect(spans[0]).to.deep.equal(dummyExit);
-          expect(spans[1]).to.deep.equal(circularSpanWithoutCircularReference);
-          expect(spans[2]).to.deep.equal(dummyEntry);
-          return done();
-        })
-        .catch(e => done(e));
+    agentConnection.sendSpans({
+      spans: dummySpansWithCircularReference,
+      target: { path: `/com.instana.plugin.nodejs/traces.${pidStore.pid}` },
+      cb: () => {
+        agentControls
+          .getSpans()
+          .then(spans => {
+            expect(spans).to.have.lengthOf(3);
+            expect(spans[0]).to.deep.equal(dummyExit);
+            expect(spans[1]).to.deep.equal(circularSpanWithoutCircularReference);
+            expect(spans[2]).to.deep.equal(dummyEntry);
+            return done();
+          })
+          .catch(e => done(e));
+      }
     });
   });
 
@@ -131,9 +139,13 @@ module.exports = function () {
     };
     const spans = [bigSpan];
 
-    agentConnection.sendSpans(spans, err => {
-      expect(err.message).to.match(/Request payload is too large/);
-      done();
+    agentConnection.sendSpans({
+      spans,
+      target: { path: `/com.instana.plugin.nodejs/traces.${pidStore.pid}` },
+      cb: err => {
+        expect(err.message).to.match(/Request payload is too large/);
+        done();
+      }
     });
   });
 

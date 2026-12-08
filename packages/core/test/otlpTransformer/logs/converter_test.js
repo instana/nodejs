@@ -276,11 +276,6 @@ describe('logs/converters/otlp', () => {
 
         expect(result.resourceLogs).to.have.lengthOf(1);
       });
-
-      it('identifies log spans', () => {
-        expect(otlp.logs.isLogSpan(createLogSpan())).to.be.true;
-        expect(otlp.logs.isLogSpan({ n: 'node.http.server', data: { http: {} } })).to.be.false;
-      });
     });
   });
 });

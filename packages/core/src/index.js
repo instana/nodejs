@@ -15,6 +15,7 @@ const tracing = require('./tracing');
 const util = require('./util');
 const coreConfig = require('./config');
 const otlpTransformer = require('./otlpTransformer');
+const dispatcher = require('./dispatcher');
 
 /**
  * @typedef {{
@@ -37,8 +38,13 @@ const otlpTransformer = require('./otlpTransformer');
 /**
  * This type is based on /nodejs/packages/collector/src/agentConnection.js
  * @typedef {Object} DownstreamConnection
- * @property {(spans: *, cb: Function) => void} sendSpans
- * @property {(logs: *, cb: Function) => void} [sendLogs]
+ * @property {(options: { spans: *, target?: import('./dispatcher').ExportTarget, cb: (error?: Error) => void })
+ * => void} sendSpans
+ * @property {(options: { logs: *, target?: import('./dispatcher').ExportTarget, cb: (error?: Error) => void })
+ * => void} sendLogs
+ * @property {(options: { data: *, target?: import('./dispatcher').ExportTarget, cb: Function }) => void} sendMetrics
+ * @property {(bundle: { spans: *, metrics: * }, finalLambdaRequest: boolean, cb: (error?: Error) => void) => void}
+ * [sendBundle]
  * @property {(eventData: Event, cb: (...args: *) => *) => void} sendEvent
  */
 
@@ -82,8 +88,8 @@ function init(config, downstreamConnection, processIdentityProvider) {
   util.init(config);
   util.hasThePackageBeenInitializedTooLate.activate();
   secrets.init(config);
-  otlpTransformer.init(config);
-  tracing.init(config, downstreamConnection, processIdentityProvider);
+  dispatcher.init(config, downstreamConnection, processIdentityProvider);
+  tracing.init(config, processIdentityProvider);
 }
 
 module.exports = {
@@ -102,5 +108,6 @@ module.exports = {
   init,
   preInit,
   registerAdditionalInstrumentations,
-  otlpTransformer
+  otlpTransformer,
+  dispatcher
 };

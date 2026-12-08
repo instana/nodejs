@@ -62,7 +62,7 @@ function init() {
       });
 
       instanaCore.init(config, backendConnector, identityProvider);
-      metrics.activate(backendConnector);
+      metrics.activate();
       tracing.activate();
 
       logger.debug('@instana/aws-fargate initialized.');
