@@ -187,33 +187,10 @@ function configure(config) {
  */
 exports.init = function init(config, downstreamConnection, _processIdentityProvider) {
   logger = config.logger;
-  connection = null;
+  connection = downstreamConnection;
   processIdentityProvider = _processIdentityProvider;
   otlpTransformer.init(config);
   configure(config);
-
-  if (!downstreamConnection) {
-    logger.error('No downstreamConnection has been set.');
-    return;
-  }
-  if (!downstreamConnection.sendSpans) {
-    logger.error('Configured downstreamConnection has no attribute "sendSpans".');
-    return;
-  }
-  if (typeof downstreamConnection.sendSpans !== 'function') {
-    logger.error('downstreamConnection.sendSpans is not a function.');
-    return;
-  }
-  if (!downstreamConnection.sendMetrics) {
-    logger.error('Configured downstreamConnection has no attribute "sendMetrics".');
-    return;
-  }
-  if (typeof downstreamConnection.sendMetrics !== 'function') {
-    logger.error('downstreamConnection.sendMetrics is not a function.');
-    return;
-  }
-
-  connection = downstreamConnection;
 };
 
 /**

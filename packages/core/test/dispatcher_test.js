@@ -268,6 +268,17 @@ describe('dispatcher', () => {
       });
     });
 
+    it('should omit collector-specific targets when no PID is available', done => {
+      init(false, {}, null);
+
+      dispatcher.exportMetrics(metrics, () => {
+        expect(connection.sendMetrics.calledOnce).to.be.true;
+        expect(connection.sendMetrics.getCall(0).args[0].data).to.equal(metrics);
+        expect(connection.sendMetrics.getCall(0).args[0].target).to.be.undefined;
+        done();
+      });
+    });
+
     it('should transform the payload to OTLP and tell the connection where to deliver it', done => {
       init(true);
 
@@ -284,46 +295,22 @@ describe('dispatcher', () => {
 
     function initWith(downstreamConnection) {
       const logger = testUtils.createFakeLogger();
-      logger.error = sinon.stub();
       dispatcher.init({ logger, tracing: { otlp: { enabled: false } } }, downstreamConnection);
       return logger;
     }
 
-    [
-      ['no connection is set', () => undefined, 'No downstreamConnection has been set.'],
-      [
-        'sendSpans is missing',
-        () => ({ sendMetrics: () => {} }),
-        'Configured downstreamConnection has no attribute "sendSpans".'
-      ],
-      [
-        'sendSpans is not a function',
-        () => ({ sendSpans: 'x', sendMetrics: () => {} }),
-        'downstreamConnection.sendSpans is not a function.'
-      ],
-      [
-        'sendMetrics is missing',
-        () => ({ sendSpans: () => {} }),
-        'Configured downstreamConnection has no attribute "sendMetrics".'
-      ],
-      [
-        'sendMetrics is not a function',
-        () => ({ sendSpans: () => {}, sendMetrics: 'x' }),
-        'downstreamConnection.sendMetrics is not a function.'
-      ]
-    ].forEach(([description, createConnection, message]) => {
-      it(`should log an error and fail exports when ${description}`, done => {
-        const logger = initWith(createConnection());
-        expect(logger.error.calledWith(message)).to.be.true;
+    it('should fail exports when no connection is set', done => {
+      initWith(undefined);
 
-        dispatcher.exportSpans([createSpan()], (spansError, failedSpans) => {
-          expect(spansError).to.be.an('error');
-          expect(failedSpans).to.have.lengthOf(1);
+      dispatcher.exportSpans([createSpan()], (spansError, failedSpans) => {
+        expect(spansError).to.be.an('error');
+        expect(spansError.message).to.equal('No valid downstreamConnection available to export spans.');
+        expect(failedSpans).to.have.lengthOf(1);
 
-          dispatcher.exportMetrics(metrics, metricsError => {
-            expect(metricsError).to.be.an('error');
-            done();
-          });
+        dispatcher.exportMetrics(metrics, metricsError => {
+          expect(metricsError).to.be.an('error');
+          expect(metricsError.message).to.equal('No valid downstreamConnection available to export metrics.');
+          done();
         });
       });
     });
