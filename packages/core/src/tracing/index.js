@@ -175,10 +175,9 @@ exports.preInit = function preInit(preliminaryConfig) {
 
 /**
  * @param {import('../config').InstanaConfig} _config
- * @param {import('..').DownstreamConnection} downstreamConnection
  * @param {CollectorPIDStore} _processIdentityProvider
  */
-exports.init = function init(_config, downstreamConnection, _processIdentityProvider) {
+exports.init = function init(_config, _processIdentityProvider) {
   if (process.env.INSTANA_DEBUG || process.env.INSTANA_LOG_LEVEL === 'debug') {
     const preloadFlags = coreUtil.preloadFlags.get();
 
@@ -204,7 +203,7 @@ exports.init = function init(_config, downstreamConnection, _processIdentityProv
   if (tracingEnabled) {
     tracingUtil.init(config);
     tracingHeaders.init(config);
-    spanBuffer.init(config, downstreamConnection);
+    spanBuffer.init(config);
     opentracing.init(config, automaticTracingEnabled, processIdentityProvider);
 
     if (automaticTracingEnabled) {

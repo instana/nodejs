@@ -504,6 +504,17 @@ exports.isLogLevelAnError = function isLogLevelAnError(level) {
 };
 
 /**
+ * @param {import('../core').InstanaBaseSpan} span
+ * @returns {boolean}
+ */
+exports.isLogSpan = function isLogSpan(span) {
+  if (!span) return false;
+  if (span.data && span.data.log) return true;
+  if (span.n && typeof span.n === 'string' && span.n.startsWith('log.')) return true;
+  return false;
+};
+
+/**
  * @returns {boolean}
  */
 function isBindsCaptureEnabled() {

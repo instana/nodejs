@@ -6,7 +6,6 @@
 'use strict';
 
 const core = require('@instana/core');
-const otlpTransformer = require('@instana/core/src/otlpTransformer');
 
 /** @type {import('@instana/core/src/core').GenericLogger} */
 let logger;
@@ -19,8 +18,6 @@ let transmissionsSinceLastFullDataEmit = 0;
 
 /** @type {import('./')} */
 let metrics;
-/** @type {import('../agentConnection')} */
-let downstreamConnection;
 /** @type {(requests: Array.<import('../agent/requestHandler').AnnounceRequest>) => void} */
 let onSuccess;
 /** @type {() => void} */
@@ -32,7 +29,6 @@ let previousTransmittedValue;
 let transmissionTimeoutHandle;
 let transmissionDelay = 1000;
 let isActive = false;
-let useOtlpExporter = false;
 
 /**
  * @param {import('@instana/core/src/metrics').InstanaConfig} config
@@ -40,25 +36,19 @@ let useOtlpExporter = false;
 exports.init = function init(config) {
   logger = config.logger;
   transmissionDelay = config.metrics.transmissionDelay;
-  useOtlpExporter = config.tracing.otlp.enabled;
 };
 
 /**
  * TODO: Consider using an options object
  * @param {import('./')} _metrics
- * @param {import('../agentConnection')} _downstreamConnection
  * @param {(requests: Array.<import('../agent/requestHandler').AnnounceRequest>) => void} _onSuccess
  * @param {() => void} _onError
- * @param {import('@instana/core/src/metrics').InstanaConfig} _config
  * @returns
  */
-exports.activate = function activate(_metrics, _downstreamConnection, _onSuccess, _onError, _config) {
+exports.activate = function activate(_metrics, _onSuccess, _onError) {
   metrics = _metrics;
-  downstreamConnection = _downstreamConnection;
   onSuccess = _onSuccess;
   onError = _onError;
-
-  useOtlpExporter = _config.tracing.otlp.enabled;
 
   if (!metrics) {
     logger.error('No metrics have been set.');
@@ -70,18 +60,6 @@ exports.activate = function activate(_metrics, _downstreamConnection, _onSuccess
   }
   if (typeof metrics.gatherData !== 'function') {
     logger.error('metrics.gatherData is not a function.');
-    return;
-  }
-  if (!downstreamConnection) {
-    logger.error('No downstreamConnection has been set.');
-    return;
-  }
-  if (!downstreamConnection.sendMetrics) {
-    logger.error('Configured downstreamConnection has no attribute "sendMetrics".');
-    return;
-  }
-  if (typeof downstreamConnection.sendMetrics !== 'function') {
-    logger.error('downstreamConnection.sendMetrics is not a function.');
     return;
   }
 
@@ -108,11 +86,8 @@ function sendMetrics() {
     payload = core.util.compression(previousTransmittedValue, newValueToTransmit);
   }
 
-  if (useOtlpExporter) {
-    payload = otlpTransformer.metrics.transform(payload);
-  }
-
-  downstreamConnection.sendMetrics(payload, onMetricsHaveBeenSent.bind(null, isFullTransmission, newValueToTransmit));
+  // The dispatcher decides about the format and the destination of the payload.
+  core.dispatcher.exportMetrics(payload, onMetricsHaveBeenSent.bind(null, isFullTransmission, newValueToTransmit));
 }
 
 /**

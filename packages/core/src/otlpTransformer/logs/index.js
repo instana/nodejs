@@ -5,7 +5,6 @@
 'use strict';
 
 const converter = require('./converter');
-const { isLogSpan } = require('../traces/util');
 
 /**
  * @param {import('../../config').InstanaConfig} config
@@ -23,6 +22,5 @@ function transform(spans) {
 
 module.exports = {
   init,
-  transform,
-  isLogSpan
+  transform
 };

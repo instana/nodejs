@@ -8,14 +8,12 @@
 /**
  * @typedef {import('@instana/core/src/util/stackTrace').InstanaExtendedError} InstanaExtendedError
  */
-
+const core = require('@instana/core');
 const serializeError = require('serialize-error');
 
 /** @type {import('@instana/core/src/core').GenericLogger} */
 let logger;
 
-/** @type {import('../agentConnection')} */
-let downstreamConnection = null;
 /** @type {import('../pidStore')} */
 let processIdentityProvider = null;
 const unhandledRejectionEventName = 'unhandledRejection';
@@ -38,13 +36,11 @@ for (let i = 0; i < process.execArgv.length; i++) {
 
 /**
  * @param {import('../types/collector').CollectorConfig} _config
- * @param {import('../agentConnection')} _downstreamConnection
  * @param {import('../pidStore')} _processIdentityProvider
  */
-exports.init = function (_config, _downstreamConnection, _processIdentityProvider) {
+exports.init = function (_config, _processIdentityProvider) {
   logger = _config.logger;
   config = _config;
-  downstreamConnection = _downstreamConnection;
   processIdentityProvider = _processIdentityProvider;
 };
 
@@ -97,7 +93,7 @@ function onUnhandledRejection(reason) {
     }
   }
 
-  downstreamConnection.sendEvent(createEventForUnhandledRejection(reason), error => {
+  core.dispatcher.sendEvent(createEventForUnhandledRejection(reason), error => {
     if (error) {
       logger.error(`Error received while trying to send event to agent: ${error?.message}`);
     }
