@@ -28,11 +28,27 @@ const emulatorHost = process.env.INSTANA_CONNECT_GCS_EMULATOR_HOST;
 if (!emulatorHost) {
   throw new Error('INSTANA_CONNECT_GCS_EMULATOR_HOST is required. Start fake-gcs-server and set this env var.');
 }
-const options = {
-  projectId: process.env.GCP_PROJECT || 'test-project',
-  apiEndpoint: emulatorHost,
-  retryOptions: { maxRetries: 5 }
-};
+const libraryMajorVersion = parseInt(process.env.LIBRARY_VERSION, 10);
+
+let options;
+if (libraryMajorVersion >= 9) {
+  // Since @google-cloud/storage v9 a custom apiEndpoint no longer disables authentication. The emulator does not
+  // need credentials, so use a pass-through auth client (no credential lookup, no Authorization header).
+  // eslint-disable-next-line import/no-extraneous-dependencies
+  const { GoogleAuth, PassThroughClient } = require('google-auth-library');
+  options = {
+    projectId: process.env.GCP_PROJECT || 'test-project',
+    apiEndpoint: emulatorHost,
+    retryOptions: { maxRetries: 5 },
+    authClient: new GoogleAuth({ authClient: new PassThroughClient() })
+  };
+} else {
+  options = {
+    projectId: process.env.GCP_PROJECT || 'test-project',
+    apiEndpoint: emulatorHost,
+    retryOptions: { maxRetries: 5 }
+  };
+}
 
 const storage = new Storage(options);
 
@@ -55,6 +71,22 @@ if (process.env.WITH_STDOUT) {
 }
 
 app.use(bodyParser.json());
+
+// @google-cloud/storage v9 invokes callbacks twice when a request fails (once from the transport and once from a
+// trailing `.catch(err => callback(err))`). Ignore the second response instead of crashing the app.
+// TODO: Remove once fixed upstream: https://github.com/googleapis/google-cloud-node/issues/10060
+if (libraryMajorVersion >= 9) {
+  app.use((req, res, next) => {
+    const originalSendStatus = res.sendStatus;
+    res.sendStatus = function sendStatus() {
+      if (res.headersSent) {
+        return res;
+      }
+      return originalSendStatus.apply(res, arguments);
+    };
+    next();
+  });
+}
 
 // The emulator starts empty — create the bucket before any tests hit the routes.
 let ready = false;
@@ -402,7 +434,7 @@ bucketRoutes.forEach(({ pathPrefix, actions }) => {
     async_.series(
       actions.map(action => {
         const { method, args = [] } = action;
-        return bucket[method].bind(bucket, ...args);
+        return callOnce(bucket[method].bind(bucket, ...args));
       }),
       err => {
         if (err) {
@@ -578,7 +610,7 @@ fileRoutes.forEach(({ pathPrefix, uploadName, actions }) => {
       async_.series(
         actions.map(action => {
           const { method, args = [] } = action;
-          return file[method].bind(file, ...args);
+          return callOnce(file[method].bind(file, ...args));
         }),
         err => {
           if (err) {
@@ -684,6 +716,24 @@ app.post('/hmac-keys-callback', (req, res) => {
 app.listen(port, () => {
   log(`Listening on port: ${port}`);
 });
+
+// @google-cloud/storage v9 invokes the callback twice when a request fails. async.series throws on the second call.
+// TODO: Remove once fixed upstream: https://github.com/googleapis/google-cloud-node/issues/10060
+function callOnce(task) {
+  if (libraryMajorVersion < 9) {
+    return task;
+  }
+  return callback => {
+    let called = false;
+    task((...args) => {
+      if (called) {
+        return;
+      }
+      called = true;
+      callback(...args);
+    });
+  };
+}
 
 function randomBucketName() {
   return `${bucketName}-${uuid()}`;
