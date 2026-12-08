@@ -284,7 +284,7 @@
     "core": false,
     "versions": [
       {
-        "v": "8.4.0",
+        "v": "9.0.0",
         "node": ">=22",
         "overrides": {
           "fast-xml-parser": "^5.12.0",
