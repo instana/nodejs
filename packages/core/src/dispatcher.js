@@ -97,7 +97,12 @@ const otlpFormat = {
 
   transformSpans(spans) {
     // Log spans are exported as a separate signal and are not part of the OTLP traces payload.
-    return otlpTransformer.traces.transform(otlpTransformer.splitSignals(spans).traceSpans);
+    const { traceSpans, logSpans } = otlpTransformer.splitSignals(spans);
+
+    return {
+      traces: otlpTransformer.traces.transform(traceSpans),
+      logs: otlpTransformer.logs.transform(logSpans)
+    };
   },
 
   exportSpans(spans, cb) {
@@ -258,8 +263,10 @@ exports.exportMetrics = function exportMetrics(payload, cb) {
 };
 
 /**
- * Forward the Lambda bundle unchanged so the serverless connection can preserve its final-request behavior.
- * @param {{ spans: InstanaSpans, metrics: Object<string, *> }} bundle
+ * The spans of the bundle have been transformed via `transformSpans` already.
+ * Instana: forward the Lambda bundle unchanged so the serverless connection can preserve its final-request behavior.
+ * OTLP: there is no combined payload, so traces, logs and metrics are exported as separate signals.
+ * @param {{ spans: any, metrics: Object<string, *> }} bundle
  * @param {boolean} finalLambdaRequest
  * @param {(error?: Error) => void} cb
  */
@@ -268,10 +275,61 @@ exports.exportBundle = function exportBundle(bundle, finalLambdaRequest, cb) {
     return cb(new Error('No valid downstreamConnection available to export bundle.'));
   }
 
+  if (format === otlpFormat) {
+    const { traces, logs } = bundle.spans;
+    // The Lambda metrics are wrapped as `{ plugins: [{ data }] }`, the OTLP transformer expects the plain metrics data.
+    // The metrics are empty when only spans are sent (e.g. on a Lambda timeout).
+    const metrics = bundle.metrics?.plugins?.[0]?.data;
+
+    /** @type {Array<(done: (error?: Error) => void) => void>} */
+    const sends = [];
+
+    if (traces?.resourceSpans?.length > 0) {
+      sends.push(done =>
+        connection.sendSpans({ spans: traces, cb: done, target: otlpFormat.getExportTarget('traces') })
+      );
+    }
+
+    if (logs?.resourceLogs?.length > 0) {
+      if (typeof connection.sendLogs === 'function') {
+        sends.push(done => connection.sendLogs({ logs, cb: done, target: otlpFormat.getExportTarget('logs') }));
+      } else {
+        logger.debug('Configured downstreamConnection has no function "sendLogs". Not transmitting log spans.');
+      }
+    }
+
+    if (metrics) {
+      sends.push(done =>
+        connection.sendMetrics({
+          data: otlpTransformer.metrics.transform(metrics),
+          target: otlpFormat.getExportTarget('metrics'),
+          cb: done
+        })
+      );
+    }
+
+    if (sends.length === 0) {
+      return cb();
+    }
+
+    let pending = sends.length;
+    /** @type {Error | undefined} */
+    let firstError;
+    sends.forEach(send =>
+      send(error => {
+        firstError = firstError || error;
+        if (--pending === 0) {
+          cb(firstError);
+        }
+      })
+    );
+    return;
+  }
+
   if (typeof connection.sendBundle !== 'function') {
     return cb(new Error('Configured downstreamConnection has no function "sendBundle".'));
   }
-  // TODO: Split Lambda bundles into per-signal exports for OTLP; retain sendBundle for Instana.
+
   connection.sendBundle(bundle, finalLambdaRequest, cb);
 };
 
