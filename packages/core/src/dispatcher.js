@@ -265,7 +265,7 @@ exports.exportMetrics = function exportMetrics(payload, cb) {
 /**
  * The spans of the bundle have been transformed via `transformSpans` already.
  * Instana: forward the Lambda bundle unchanged so the serverless connection can preserve its final-request behavior.
- * OTLP: there is no combined payload, so traces, logs and metrics are exported as separate signals.
+ * OTLP: there is no combined payload, so traces and logs are exported as separate signals.
  * @param {{ spans: any, metrics: Object<string, *> }} bundle
  * @param {boolean} finalLambdaRequest
  * @param {(error?: Error) => void} cb
@@ -277,9 +277,6 @@ exports.exportBundle = function exportBundle(bundle, finalLambdaRequest, cb) {
 
   if (format === otlpFormat) {
     const { traces, logs } = bundle.spans;
-    // The Lambda metrics are wrapped as `{ plugins: [{ data }] }`, the OTLP transformer expects the plain metrics data.
-    // The metrics are empty when only spans are sent (e.g. on a Lambda timeout).
-    const metrics = bundle.metrics?.plugins?.[0]?.data;
 
     /** @type {Array<(done: (error?: Error) => void) => void>} */
     const sends = [];
@@ -298,15 +295,9 @@ exports.exportBundle = function exportBundle(bundle, finalLambdaRequest, cb) {
       }
     }
 
-    if (metrics) {
-      sends.push(done =>
-        connection.sendMetrics({
-          data: otlpTransformer.metrics.transform(metrics),
-          target: otlpFormat.getExportTarget('metrics'),
-          cb: done
-        })
-      );
-    }
+    // TODO: Lambda metrics (`bundle.metrics`) are not exported via OTLP yet. The OTLP metrics mappings only cover the
+    //       collector runtime metrics. The Lambda payload (sensorVersion,
+    //       startTime, versions, npm package fields) has none of them. Add Lambda mappings and send them once needed.
 
     if (sends.length === 0) {
       return cb();
