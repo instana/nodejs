@@ -459,7 +459,7 @@ exports.getAndResetSpans = function getAndResetSpans() {
   spans = [];
   batchingBuckets.clear();
 
-  return dispatcher.transformSpans(spansToSend);
+  return spansToSend;
 };
 
 exports.isEmpty = function isEmpty() {
