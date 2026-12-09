@@ -20,12 +20,13 @@ const { execSync } = require('child_process');
 const tmpFolder = path.join(os.tmpdir(), 'native-module-retry', process.pid.toString());
 
 module.exports = function () {
-  // This test runs only on stable, even-numbered Node.js versions
+  // This test runs only on stable, even-numbered Node.js versions >= 22 (tar 8 requires Node.js >= 22)
   const majorVersion = parseInt(process.versions.node.split('.')[0], 10);
   const isOddVersion = majorVersion % 2 !== 0;
   const isPrerelease = Boolean(semver.prerelease(process.versions.node));
+  const isBelowNode22 = semver.lt(process.versions.node, '22.0.0');
 
-  const mochaSuiteFn = isOddVersion || isPrerelease ? describe.skip : describe;
+  const mochaSuiteFn = isOddVersion || isPrerelease || isBelowNode22 ? describe.skip : describe;
 
   mochaSuiteFn('retry loading native addons', function () {
     this.timeout(config.getTestTimeout() * 5);
