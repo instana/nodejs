@@ -413,10 +413,9 @@ describe('dispatcher', () => {
       });
     });
 
-    it('should transform trace spans and log spans into separate payloads', () => {
+    it('should leave log spans out of the trace payload when transforming', () => {
       const payload = dispatcher.transformSpans([createSpan(), createLogSpan({ s: '1234567893' })]);
-      expect(payload.traces.resourceSpans[0].scopeSpans[0].spans).to.have.lengthOf(1);
-      expect(payload.logs.resourceLogs[0].scopeLogs[0].logRecords).to.have.lengthOf(1);
+      expect(payload.resourceSpans[0].scopeSpans[0].spans).to.have.lengthOf(1);
     });
   });
 

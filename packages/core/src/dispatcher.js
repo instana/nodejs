@@ -97,12 +97,7 @@ const otlpFormat = {
 
   transformSpans(spans) {
     // Log spans are exported as a separate signal and are not part of the OTLP traces payload.
-    const { traceSpans, logSpans } = otlpTransformer.splitSignals(spans);
-
-    return {
-      traces: otlpTransformer.traces.transform(traceSpans),
-      logs: otlpTransformer.logs.transform(logSpans)
-    };
+    return otlpTransformer.traces.transform(otlpTransformer.splitSignals(spans).traceSpans);
   },
 
   exportSpans(spans, cb) {
@@ -266,7 +261,7 @@ exports.exportMetrics = function exportMetrics(payload, cb) {
  * Exports the data of a Lambda invocation. The spans are expected in the internal format and get transformed here.
  *
  * Instana: send the Lambda bundle in one request so the serverless connection can preserve its final-request behavior.
- * OTLP: there is no combined payload, so traces and logs are exported as separate signals.
+ * OTLP: there is no combined payload, so the spans are exported as separate signals (traces, logs).
  * @param {{ spans: InstanaSpans, metrics: Object<string, *> }} bundle
  * @param {boolean} finalLambdaRequest
  * @param {(error?: Error) => void} cb
@@ -276,55 +271,18 @@ exports.exportBundle = function exportBundle(bundle, finalLambdaRequest, cb) {
     return cb(new Error('No valid downstreamConnection available to export bundle.'));
   }
 
-  const spans = format.transformSpans(bundle.spans);
-
   if (format === otlpFormat) {
-    const { traces, logs } = spans;
-
-    /** @type {Array<(done: (error?: Error) => void) => void>} */
-    const sends = [];
-
-    if (traces?.resourceSpans?.length > 0) {
-      sends.push(done =>
-        connection.sendSpans({ spans: traces, cb: done, target: otlpFormat.getExportTarget('traces') })
-      );
-    }
-
-    if (logs?.resourceLogs?.length > 0) {
-      if (typeof connection.sendLogs === 'function') {
-        sends.push(done => connection.sendLogs({ logs, cb: done, target: otlpFormat.getExportTarget('logs') }));
-      } else {
-        logger.debug('Configured downstreamConnection has no function "sendLogs". Not transmitting log spans.');
-      }
-    }
-
     // TODO: Lambda metrics (`bundle.metrics`) are not exported via OTLP yet. The OTLP metrics mappings only cover the
-    //       collector runtime metrics. The Lambda payload (sensorVersion,
-    //       startTime, versions, npm package fields) has none of them. Add Lambda mappings and send them once needed.
-
-    if (sends.length === 0) {
-      return cb();
-    }
-
-    let pending = sends.length;
-    /** @type {Error | undefined} */
-    let firstError;
-    sends.forEach(send =>
-      send(error => {
-        firstError = firstError || error;
-        if (--pending === 0) {
-          cb(firstError);
-        }
-      })
-    );
-    return;
+    //       collector runtime metrics. The Lambda payload (sensorVersion, startTime, versions, npm package fields)
+    //       has none of them. Add Lambda mappings and send them once needed.
+    return otlpFormat.exportSpans(bundle.spans, error => cb(error));
   }
 
   if (typeof connection.sendBundle !== 'function') {
     return cb(new Error('Configured downstreamConnection has no function "sendBundle".'));
   }
 
-  connection.sendBundle({ ...bundle, spans }, finalLambdaRequest, cb);
+  connection.sendBundle({ ...bundle, spans: format.transformSpans(bundle.spans) }, finalLambdaRequest, cb);
 };
 
 /**
