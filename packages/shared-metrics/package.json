@@ -67,9 +67,6 @@
     "event-loop-lag": "^1.4.0",
     "semver": "^7.8.5"
   },
-  "devDependencies": {
-    "@types/tar": "^6.1.13"
-  },
   "optionalDependencies": {
     "event-loop-stats": "1.4.1",
     "gcstats.js": "1.0.0",
