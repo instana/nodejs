@@ -21,29 +21,60 @@ describe('shared-metrics/util/nativeModuleRetry', function () {
   /** @type {typeof import('../../src/util/nativeModuleRetry')} */
   let nativeModuleRetry;
   let originalDescriptor;
+  let archivePath;
+  let extractedDir;
 
-  const NON_EXISTENT_MODULE = 'instana-non-existent-native-addon-for-test';
+  const MODULE_NAME = `instana-non-existent-native-addon-for-test-${process.pid}`;
 
   const makeOpts = () => ({
-    nativeModuleName: NON_EXISTENT_MODULE,
-    nativeModulePath: path.join(os.tmpdir(), 'instana-test', NON_EXISTENT_MODULE),
+    nativeModuleName: MODULE_NAME,
+    nativeModulePath: path.join(os.tmpdir(), 'instana-test', MODULE_NAME),
     nativeModuleParentPath: path.join(os.tmpdir(), 'instana-test'),
     moduleRoot: path.join(__dirname, '..', '..'),
-    message: `could not load ${NON_EXISTENT_MODULE}`
+    message: `could not load ${MODULE_NAME}`
   });
 
-  const makeFsStub = () => ({
-    stat: sinon.stub().callsFake((_p, cb) => cb(null, { isFile: () => true })),
-    promises: { cp: sinon.stub().resolves() }
-  });
+  const loadWithArchive = archive => {
+    const fakePath = Object.assign({}, path, {
+      join: (...args) => {
+        const result = path.join(...args);
+        // Redirect any .tar.gz lookup to the archive created by the test.
+        return result.endsWith('.tar.gz') ? archive : result;
+      }
+    });
 
-  beforeEach(() => {
+    const cp = sinon.stub().resolves();
+
+    nativeModuleRetry = proxyquire('../../src/util/nativeModuleRetry', {
+      path: fakePath,
+      '@instana/core': {
+        uninstrumentedFs: Object.assign({}, fs, {
+          stat: sinon.stub().callsFake((_p, cb) => cb(null, { isFile: () => true })),
+          promises: { cp }
+        })
+      }
+    });
+    nativeModuleRetry.init({ logger });
+
+    return { emitter: nativeModuleRetry.loadNativeAddOn(makeOpts()), cp };
+  };
+
+  beforeEach(async () => {
     logger = {
       debug: sinon.stub(),
       info: sinon.stub(),
       warn: sinon.stub()
     };
     originalDescriptor = Object.getOwnPropertyDescriptor(Buffer, 'concat');
+    archivePath = path.join(os.tmpdir(), `dummy-${Date.now()}.tar.gz`);
+    extractedDir = path.join(os.tmpdir(), MODULE_NAME);
+
+    const { packTar } = await import('modern-tar');
+    const tarBuffer = await packTar([
+      { header: { name: `${MODULE_NAME}/`, type: 'directory' } },
+      { header: { name: `${MODULE_NAME}/package.json`, size: 2 }, body: '{}' }
+    ]);
+    fs.writeFileSync(archivePath, zlib.gzipSync(tarBuffer));
   });
 
   afterEach(() => {
@@ -51,117 +82,64 @@ describe('shared-metrics/util/nativeModuleRetry', function () {
     if (originalDescriptor) {
       Object.defineProperty(Buffer, 'concat', originalDescriptor);
     }
+    fs.rmSync(archivePath, { force: true });
+    fs.rmSync(extractedDir, { recursive: true, force: true });
   });
 
-  it('should skip native addon extraction and emit "failed" when Buffer.concat is read-only', done => {
-    const tarXStub = sinon.stub().resolves();
+  it('should extract the precompiled archive and copy it', done => {
+    const { emitter, cp } = loadWithArchive(archivePath);
 
+    // The module does not really exist, so requiring it fails after the (successful) extraction.
+    emitter.once('failed', () => {
+      try {
+        expect(cp.calledOnce).to.be.true;
+        expect(fs.existsSync(path.join(extractedDir, 'package.json'))).to.be.true;
+        expect(logger.warn.calledWithMatch(/Unpacking the precompiled build/)).to.be.false;
+        done();
+      } catch (err) {
+        done(err);
+      }
+    });
+    emitter.once('loaded', () => done(new Error('Expected "failed" event, got "loaded"')));
+  });
+
+  it('should extract the precompiled archive when Buffer.concat is read-only', done => {
     Object.defineProperty(Buffer, 'concat', {
       value: Buffer.concat,
       writable: false,
       configurable: true
     });
 
-    nativeModuleRetry = proxyquire('../../src/util/nativeModuleRetry', {
-      tar: { x: tarXStub },
-      '@instana/core': { uninstrumentedFs: makeFsStub() }
-    });
-    nativeModuleRetry.init({ logger });
-
-    const emitter = nativeModuleRetry.loadNativeAddOn(makeOpts());
+    const { emitter, cp } = loadWithArchive(archivePath);
 
     emitter.once('failed', () => {
       try {
-        expect(tarXStub.called).to.be.false;
-        expect(logger.debug.called).to.be.true;
-
-        const logged = logger.debug
-          .getCalls()
-          .some(call => typeof call.args[0] === 'string' && call.args[0].includes('Buffer.concat is non-writable'));
-        expect(logged).to.be.true;
+        expect(cp.calledOnce).to.be.true;
+        expect(fs.existsSync(path.join(extractedDir, 'package.json'))).to.be.true;
+        expect(logger.warn.calledWithMatch(/Unpacking the precompiled build/)).to.be.false;
         done();
       } catch (err) {
         done(err);
       }
     });
-
-    emitter.once('loaded', () => {
-      done(new Error('Expected "failed" event, got "loaded"'));
-    });
+    emitter.once('loaded', () => done(new Error('Expected "failed" event, got "loaded"')));
   });
 
-  describe('handling immutable runtime environments', () => {
-    let dummyTarGzPath;
+  it('should emit "failed" and log a warning when the archive cannot be unpacked', done => {
+    fs.writeFileSync(archivePath, 'this is not a gzip archive');
 
-    before(() => {
-      dummyTarGzPath = path.join(os.tmpdir(), `dummy-${Date.now()}.tar.gz`);
-      const emptyTar = Buffer.alloc(1024);
-      const gzipped = zlib.gzipSync(emptyTar);
-      fs.writeFileSync(dummyTarGzPath, gzipped);
-    });
+    const { emitter, cp } = loadWithArchive(archivePath);
 
-    after(() => {
-      if (fs.existsSync(dummyTarGzPath)) {
-        try {
-          fs.unlinkSync(dummyTarGzPath);
-          // eslint-disable-next-line no-empty
-        } catch (_) {}
+    emitter.once('failed', () => {
+      try {
+        expect(cp.called).to.be.false;
+        expect(logger.warn.calledWithMatch(/Unpacking the precompiled build/)).to.be.true;
+        expect(logger.debug.calledWithMatch(/precompiled|failed/)).to.be.true;
+        done();
+      } catch (err) {
+        done(err);
       }
     });
-
-    it('should safely fail without crashing the process when Buffer.concat is frozen', done => {
-      let isDone = false;
-      const finishOnce = err => {
-        if (!isDone) {
-          isDone = true;
-          // eslint-disable-next-line no-use-before-define
-          process.removeListener('uncaughtException', uncaughtHandler);
-          done(err);
-        }
-      };
-
-      const fakePath = Object.assign({}, path, {
-        join: (...args) => {
-          const result = path.join(...args);
-          // Redirect any .tar.gz lookup to the dummy archive created in before().
-          return result.endsWith('.tar.gz') ? dummyTarGzPath : result;
-        }
-      });
-
-      nativeModuleRetry = proxyquire('../../src/util/nativeModuleRetry', {
-        path: fakePath,
-        '@instana/core': {
-          uninstrumentedFs: {
-            stat: sinon.stub().callsFake((_p, cb) => cb(null, { isFile: () => true })),
-            promises: { cp: sinon.stub().resolves() }
-          }
-        }
-      });
-      nativeModuleRetry.init({ logger });
-
-      Object.defineProperty(Buffer, 'concat', {
-        value: Buffer.concat,
-        writable: false,
-        configurable: true
-      });
-
-      const uncaughtHandler = err => {
-        try {
-          expect(err).to.be.an.instanceOf(TypeError);
-          expect(err.message).to.match(/Cannot assign to read only property 'concat'|Cannot set property concat/);
-          finishOnce();
-        } catch (assertionErr) {
-          finishOnce(assertionErr);
-        }
-      };
-
-      process.prependListener('uncaughtException', uncaughtHandler);
-
-      const emitter = nativeModuleRetry.loadNativeAddOn(makeOpts());
-
-      emitter.once('failed', () => {
-        finishOnce();
-      });
-    });
+    emitter.once('loaded', () => done(new Error('Expected "failed" event, got "loaded"')));
   });
 });
