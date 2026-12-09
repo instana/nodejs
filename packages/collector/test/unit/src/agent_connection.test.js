@@ -26,6 +26,8 @@ class MockRequestEmitter extends EventEmitter {
 
 class MockResponseEmitter extends EventEmitter {
   setEncoding() {}
+
+  resume() {}
 }
 
 describe('agent connection/bazel', function () {
@@ -151,19 +153,24 @@ describe('agent connection/export endpoints', function () {
     }
 
     end() {
+      if (this.destroyed) return;
       if (this.autoError) {
-        setImmediate(() => this.emit('error', this.autoError));
+        setImmediate(() => {
+          if (!this.destroyed) this.emit('error', this.autoError);
+        });
         return;
       }
 
       const nextResponse = responseQueue.shift() || { statusCode: 200, body: '' };
       setImmediate(() => {
+        if (this.destroyed) return;
         const res = new MockResponseEmitter();
         res.statusCode = nextResponse.statusCode;
         this.response = res;
         this.responseCallback(res);
 
         setImmediate(() => {
+          if (this.destroyed) return;
           if (nextResponse.body) {
             res.emit('data', nextResponse.body);
           }
@@ -182,6 +189,8 @@ describe('agent connection/export endpoints', function () {
     responseQueue = [];
     logger = testUtils.createFakeLogger();
     sinon.spy(logger, 'error');
+    sinon.spy(logger, 'warn');
+    sinon.spy(logger, 'info');
     sinon.spy(logger, 'debug');
     sinon.spy(logger, 'trace');
 
@@ -198,6 +207,9 @@ describe('agent connection/export endpoints', function () {
       req.options = options;
       req.responseCallback = responseCallback;
       requests.push(req);
+      if (options.path === '/com.instana.plugin.nodejs.discovery') {
+        setImmediate(() => req.emit('socket', {}));
+      }
       return req;
     });
   });
@@ -269,6 +281,9 @@ describe('agent connection/export endpoints', function () {
       req.responseCallback = responseCallback;
       req.autoError = requestError;
       requests.push(req);
+      if (options.path === '/com.instana.plugin.nodejs.discovery') {
+        setImmediate(() => req.emit('socket', {}));
+      }
       return req;
     });
   }
@@ -593,6 +608,407 @@ describe('agent connection/export endpoints', function () {
           expect(err).to.not.exist;
           expect(requests[0].options.port).to.equal(9999);
           expect(requests[0].options.path).to.equal('/v1/metrics');
+          done();
+        }
+      });
+    });
+  });
+
+  describe('announceNodeCollector', () => {
+    it('should announce successfully', done => {
+      initAgentConnection();
+      responseQueue.push({ statusCode: 200, body: '{"pid":4711}' });
+
+      agentConnection.announceNodeCollector((err, body) => {
+        expect(err).to.not.exist;
+        expect(body).to.equal('{"pid":4711}');
+        expect(requests[0].options.method).to.equal('PUT');
+        expect(requests[0].options.path).to.equal('/com.instana.plugin.nodejs.discovery');
+        done();
+      });
+    });
+
+    it('should handle socket event with fd and inode', done => {
+      agentConnection = proxyquire('@_local/collector/src/agentConnection', {
+        '@instana/core': {
+          util: {
+            atMostOnce: (_name, fn) => fn,
+            propertySizes: () => []
+          },
+          uninstrumentedHttp: {
+            http: {
+              request: httpRequestStub,
+              agent: {}
+            }
+          },
+          uninstrumentedFs: {
+            readFileSync: () => '0-3',
+            readlinkSync: () => '/proc/4711/fd/12345'
+          }
+        },
+        './agent/opts': agentOptsStub,
+        './cmdline': {
+          init: sinon.stub(),
+          getCmdline: sinon.stub().returns({ name: 'node', args: ['app.js'] })
+        }
+      });
+      agentConnection.init({ logger, tracing: { otlp: { enabled: false } } }, pidStore);
+
+      responseQueue.push({ statusCode: 200, body: '{"pid":4711}' });
+
+      agentConnection.announceNodeCollector((err, body) => {
+        expect(err).to.not.exist;
+        expect(body).to.equal('{"pid":4711}');
+        done();
+      });
+
+      // Emit socket event on the request
+      const fakeSocket = { _handle: { fd: 3 } };
+      requests[0].emit('socket', fakeSocket);
+    });
+
+    it('should handle announce status code error', done => {
+      initAgentConnection();
+      responseQueue.push({ statusCode: 500, body: 'Internal Error' });
+
+      agentConnection.announceNodeCollector(err => {
+        expect(err).to.exist;
+        expect(err.message).to.include('Announce to agent failed with status code 500');
+        done();
+      });
+    });
+
+    it('should handle announce timeout', done => {
+      initAgentConnection();
+
+      agentConnection.announceNodeCollector(err => {
+        expect(err).to.exist;
+        expect(err.message).to.include('Announce request to agent failed due to timeout');
+        done();
+      });
+
+      requests[0].timeoutHandler();
+    });
+
+    it('should handle announce error', done => {
+      initAgentConnection();
+      failNextRequestWith(new Error('connection reset'));
+
+      agentConnection.announceNodeCollector(err => {
+        expect(err).to.exist;
+        expect(err.message).to.include('Announce request to agent failed due to: connection reset');
+        done();
+      });
+    });
+  });
+
+  describe('checkWhetherAgentIsReadyToAcceptData', () => {
+    it('should return true when status is 200', done => {
+      initAgentConnection();
+      responseQueue.push({ statusCode: 200, body: '' });
+
+      agentConnection.checkWhetherAgentIsReadyToAcceptData(ready => {
+        expect(ready).to.be.true;
+        expect(agentConnection.isConnected()).to.be.true;
+        done();
+      });
+    });
+
+    it('should return false when status is 500', done => {
+      initAgentConnection();
+      responseQueue.push({ statusCode: 500, body: '' });
+
+      agentConnection.checkWhetherAgentIsReadyToAcceptData(ready => {
+        expect(ready).to.be.false;
+        expect(agentConnection.isConnected()).to.be.false;
+        done();
+      });
+    });
+
+    it('should handle timeout when checking readiness', done => {
+      initAgentConnection();
+
+      agentConnection.checkWhetherAgentIsReadyToAcceptData(ready => {
+        expect(ready).to.be.false;
+        expect(agentConnection.isConnected()).to.be.false;
+        done();
+      });
+
+      requests[0].timeoutHandler();
+    });
+
+    it('should handle error when checking readiness', done => {
+      initAgentConnection();
+      failNextRequestWith(new Error('ECONNREFUSED'));
+
+      agentConnection.checkWhetherAgentIsReadyToAcceptData(ready => {
+        expect(ready).to.be.false;
+        expect(agentConnection.isConnected()).to.be.false;
+        done();
+      });
+    });
+  });
+
+  describe('sendLogToAgent', () => {
+    it('should send log with stack trace', () => {
+      initAgentConnection();
+      agentConnection.sendLogToAgent('warn', 'something happened', 'Error: stack\n at foo');
+      expect(requests).to.have.lengthOf(1);
+      expect(requests[0].options.path).to.equal('/com.instana.agent.logger');
+      expect(requests[0].options.headers['x-log-level']).to.equal('warn');
+      const payload = JSON.parse(requests[0].payload.toString());
+      expect(payload).to.deep.equal({ m: 'something happened', st: 'Error: stack\n at foo' });
+    });
+
+    it('should send log without stack trace', () => {
+      initAgentConnection();
+      agentConnection.sendLogToAgent('info', 'hello world');
+      expect(requests).to.have.lengthOf(1);
+      const payload = JSON.parse(requests[0].payload.toString());
+      expect(payload).to.deep.equal({ m: 'hello world' });
+
+      if (requests[0].timeoutHandler) requests[0].timeoutHandler();
+      requests[0].emit('error', new Error('swallowed'));
+    });
+  });
+
+  describe('other agent endpoints', () => {
+    it('sendProfiles should post to profiles path', done => {
+      initAgentConnection();
+      responseQueue.push({ statusCode: 200, body: 'ok' });
+
+      agentConnection.sendProfiles({ profiles: [] }, err => {
+        expect(err).to.not.exist;
+        expect(requests[0].options.path).to.equal('/com.instana.plugin.nodejs/profiles.4711');
+        done();
+      });
+    });
+
+    it('sendProfiles should warn when 404 or PayloadTooLargeError occurs', done => {
+      initAgentConnection();
+      responseQueue.push({ statusCode: 404, body: '' });
+
+      agentConnection.sendProfiles({ profiles: [] }, err => {
+        expect(err).to.exist;
+        expect(logger.warn).to.have.been.calledWithMatch(/autoProfiling/);
+
+        // Also test payload too large for profiles
+        agentConnection.sendProfiles({ data: 'x'.repeat(1024 * 1024 * 21) }, err2 => {
+          expect(err2).to.exist;
+          expect(logger.warn).to.have.been.calledWithMatch(/Profiles are too too large/);
+          done();
+        });
+      });
+    });
+
+    it('sendAgentResponseToAgent should post to response path', done => {
+      initAgentConnection();
+      responseQueue.push({ statusCode: 200, body: 'ok' });
+
+      agentConnection.sendAgentResponseToAgent('msg-123', { result: 'ok' }, (err, res) => {
+        expect(err).to.not.exist;
+        expect(res).to.equal('ok');
+        expect(requests[0].options.path).to.equal('/com.instana.plugin.nodejs/response.4711?messageId=msg-123');
+        done();
+      });
+    });
+
+    it('sendTracingMetricsToAgent should post to /tracermetrics', done => {
+      initAgentConnection();
+      responseQueue.push({ statusCode: 200, body: 'ok' });
+
+      agentConnection.sendTracingMetricsToAgent({ dropped: 0 }, err => {
+        expect(err).to.not.exist;
+        expect(requests[0].options.path).to.equal('/tracermetrics');
+        done();
+      });
+    });
+
+    it('sendEvent should post to /com.instana.plugin.generic.event', done => {
+      initAgentConnection();
+      responseQueue.push({ statusCode: 200, body: 'ok' });
+
+      agentConnection.sendEvent({ title: 'test' }, (err, res) => {
+        expect(err).to.not.exist;
+        expect(res).to.equal('ok');
+        expect(requests[0].options.path).to.equal('/com.instana.plugin.generic.event');
+        done();
+      });
+    });
+
+    it('sendAgentMonitoringEvent should post to agent-monitoring-event', done => {
+      initAgentConnection();
+      responseQueue.push({ statusCode: 200, body: 'ok' });
+
+      agentConnection.sendAgentMonitoringEvent('code-1', 'cat-1', (err, res) => {
+        expect(err).to.not.exist;
+        expect(res).to.equal('ok');
+        expect(requests[0].options.path).to.equal('/com.instana.plugin.generic.agent-monitoring-event');
+        done();
+      });
+    });
+  });
+
+  describe('sendData edge cases & PayloadTooLargeError', () => {
+    it('should handle sendData timeout', done => {
+      initAgentConnection();
+
+      agentConnection.sendSpans({
+        spans: [{ n: 'span' }],
+        target: { path: '/com.instana.plugin.nodejs/traces.4711' },
+        cb: err => {
+          expect(err).to.exist;
+          expect(err.message).to.include('Ran into a timeout.');
+          done();
+        }
+      });
+
+      requests[0].timeoutHandler();
+    });
+
+    it('should handle payload larger than 20MB in sendSpans with array', done => {
+      initAgentConnection();
+
+      // Create large array of spans
+      const largeSpans = [{ n: 'large.span', data: { big: 'x'.repeat(1024 * 1024 * 21) } }];
+
+      agentConnection.sendSpans({
+        spans: largeSpans,
+        target: { path: '/com.instana.plugin.nodejs/traces.4711' },
+        cb: err => {
+          expect(err).to.exist;
+          expect(err.name).to.equal('PayloadTooLargeError');
+          expect(logger.warn).to.have.been.calledWithMatch(/A batch of spans have been rejected/);
+          done();
+        }
+      });
+    });
+
+    it('should handle payload larger than 20MB in sendLogs', done => {
+      initAgentConnection();
+
+      const largeLogs = { data: 'x'.repeat(1024 * 1024 * 21) };
+
+      agentConnection.sendLogs({
+        logs: largeLogs,
+        target: { path: '/v1/logs' },
+        cb: err => {
+          expect(err).to.not.exist;
+          expect(logger.warn).to.have.been.calledWithMatch(
+            /Failed to send logs to the agent because the payload is too large/
+          );
+          done();
+        }
+      });
+    });
+
+    it('should drop oversized log batches without an error and only warn once', done => {
+      initAgentConnection();
+
+      const largeLogs = { data: 'x'.repeat(1024 * 1024 * 21) };
+      const tooLargeWarning = /Failed to send logs to the agent because the payload is too large/;
+      const countTooLargeWarnings = () => logger.warn.getCalls().filter(call => tooLargeWarning.test(call.args[0])).length;
+
+      agentConnection.sendLogs({
+        logs: largeLogs,
+        target: { path: '/v1/logs' },
+        cb: err1 => {
+          expect(err1).to.not.exist;
+          expect(countTooLargeWarnings()).to.equal(1);
+
+          agentConnection.sendLogs({
+            logs: largeLogs,
+            target: { path: '/v1/logs' },
+            cb: err2 => {
+              // The second batch is also dropped without an error (so it is not re-queued), but not warned about again.
+              expect(err2).to.not.exist;
+              expect(countTooLargeWarnings()).to.equal(1);
+              expect(logger.debug).to.have.been.calledWithMatch(/Dropping a batch of logs because the payload is too large/);
+              // The payload is rejected before any HTTP request is made.
+              expect(requests).to.have.lengthOf(0);
+              done();
+            }
+          });
+        }
+      });
+    });
+
+    it('should still warn about too large logs after a too large batch of spans has been logged', done => {
+      initAgentConnection();
+
+      const largeData = 'x'.repeat(1024 * 1024 * 21);
+
+      agentConnection.sendSpans({
+        spans: [{ n: 'large.span', data: { big: largeData } }],
+        target: { path: '/com.instana.plugin.nodejs/traces.4711' },
+        cb: spanErr => {
+          expect(spanErr).to.exist;
+          expect(spanErr.name).to.equal('PayloadTooLargeError');
+
+          agentConnection.sendLogs({
+            logs: { data: largeData },
+            target: { path: '/v1/logs' },
+            cb: logErr => {
+              expect(logErr).to.not.exist;
+              expect(logger.warn).to.have.been.calledWithMatch(
+                /Failed to send logs to the agent because the payload is too large/
+              );
+              done();
+            }
+          });
+        }
+      });
+    });
+
+    it('should handle cpuset file read error and large cpuset file', () => {
+      const readFileSyncStub = sinon.stub();
+      readFileSyncStub.onFirstCall().returns('x'.repeat(2500)); // Too large
+      const err = new Error('Permission denied');
+      err.code = 'EACCES';
+      readFileSyncStub.onSecondCall().throws(err);
+      const enoent = new Error('File not found');
+      enoent.code = 'ENOENT';
+      readFileSyncStub.onThirdCall().throws(enoent);
+
+      const fakeLog = testUtils.createFakeLogger();
+      sinon.spy(fakeLog, 'warn');
+
+      agentConnection = proxyquire('@_local/collector/src/agentConnection', {
+        '@instana/core': {
+          util: { atMostOnce: (_name, fn) => fn, propertySizes: () => [] },
+          uninstrumentedHttp: { http: { request: httpRequestStub, agent: {} } },
+          uninstrumentedFs: { readFileSync: readFileSyncStub }
+        },
+        './agent/opts': agentOptsStub,
+        './cmdline': { init: sinon.stub(), getCmdline: sinon.stub().returns({}) }
+      });
+
+      agentConnection.init({ logger: fakeLog, tracing: { otlp: { enabled: false } } }, pidStore);
+      expect(fakeLog.warn).to.not.have.been.called;
+
+      agentConnection.init({ logger: fakeLog, tracing: { otlp: { enabled: false } } }, pidStore);
+      expect(fakeLog.warn).to.have.been.calledWithMatch(/cpuset file could not be read/);
+
+      agentConnection.init({ logger: fakeLog, tracing: { otlp: { enabled: false } } }, pidStore);
+    });
+
+    it('should handle logger.debug fallback when logger.trace is not a function', done => {
+      const loggerWithoutTrace = {
+        debug: sinon.spy(),
+        info: sinon.spy(),
+        warn: sinon.spy(),
+        error: sinon.spy()
+      };
+
+      initAgentConnection({ logger: loggerWithoutTrace });
+      responseQueue.push({ statusCode: 200, body: '' });
+
+      agentConnection.sendMetrics({
+        data: { m: 1 },
+        target: { path: '/com.instana.plugin.nodejs.4711' },
+        cb: err => {
+          expect(err).to.not.exist;
+          expect(loggerWithoutTrace.debug).to.have.been.called;
           done();
         }
       });
