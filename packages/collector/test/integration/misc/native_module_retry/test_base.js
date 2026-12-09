@@ -99,29 +99,19 @@ module.exports = function () {
 
           const copath = path.dirname(require.resolve('@_local/collector/package.json'));
           runCommandSync('npm pack', copath);
-
           const coversion = require('@_local/collector/package.json').version;
-          runCommandSync(
-            `npm install --production --no-optional --no-audit ${copath}/instana-collector-${coversion}.tgz`,
-            tmpFolder
-          );
 
           const corepath = path.dirname(require.resolve('@_local/core/package.json'));
           runCommandSync('npm pack', corepath);
-
           const coreversion = require('@_local/core/package.json').version;
-          runCommandSync(
-            `npm install  --prefix ./ --production --no-optional --no-audit ${corepath}/instana-core-${coreversion}.tgz`,
-            tmpFolder
-          );
 
           const sharedMetricsPath = path.dirname(require.resolve('@_local/shared-metrics/package.json'));
           runCommandSync('npm pack', sharedMetricsPath);
-
           const sharedMetricsVersion = require('@_local/shared-metrics/package.json').version;
+
           runCommandSync(
             // eslint-disable-next-line max-len
-            `npm install  --prefix ./ --production --no-optional --no-audit ${sharedMetricsPath}/instana-shared-metrics-${sharedMetricsVersion}.tgz`,
+            `npm install --prefix ./ --production --no-audit ${copath}/instana-collector-${coversion}.tgz ${corepath}/instana-core-${coreversion}.tgz ${sharedMetricsPath}/instana-shared-metrics-${sharedMetricsVersion}.tgz`,
             tmpFolder
           );
 
