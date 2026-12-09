@@ -14,6 +14,8 @@ const detectLibc = require('detect-libc');
 /** @type {any} */
 let tar;
 try {
+  // tar@8 requires Node >= 22. It is an optional dependency and may not be installed (e.g. on Node 18/20).
+  // @ts-ignore
   // eslint-disable-next-line import/no-extraneous-dependencies
   tar = require('tar');
 } catch (e) {
