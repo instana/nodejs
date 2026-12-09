@@ -1014,4 +1014,13 @@ describe('agent connection/export endpoints', function () {
       });
     });
   });
+
+  describe('downstream connection functions', () => {
+    ['sendSpans', 'sendLogs', 'sendMetrics', 'sendEvent'].forEach(name => {
+      it(`should export ${name}`, () => {
+        initAgentConnection();
+        expect(agentConnection[name]).to.be.a('function');
+      });
+    });
+  });
 });
