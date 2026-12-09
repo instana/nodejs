@@ -279,7 +279,7 @@ describe('dispatcher', () => {
     });
   });
 
-  describe('downstream connection validation', () => {
+  describe('missing downstream connection', () => {
     const metrics = { pid: 1, name: 'test-app' };
 
     function initWith(downstreamConnection) {
@@ -287,6 +287,17 @@ describe('dispatcher', () => {
       dispatcher.init({ logger, tracing: { otlp: { enabled: false } } }, downstreamConnection);
       return logger;
     }
+
+    it('should drop a previously set connection when re-initialized without one', done => {
+      initWith(connection);
+      initWith(undefined);
+
+      dispatcher.exportSpans([createSpan()], spansError => {
+        expect(spansError).to.be.an('error');
+        expect(connection.sendSpans.called).to.be.false;
+        done();
+      });
+    });
 
     it('should fail exports when no connection is set', done => {
       initWith(undefined);
