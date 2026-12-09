@@ -1510,7 +1510,7 @@
     "group": "messaging",
     "versions": [
       {
-        "v": "2.19.0",
+        "v": "2.20.0",
         "esmOnly": true,
         "node": ">=22"
       }
