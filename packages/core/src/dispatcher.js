@@ -282,7 +282,9 @@ exports.exportBundle = function exportBundle(bundle, finalLambdaRequest, cb) {
     return cb(new Error('Configured downstreamConnection has no function "sendBundle".'));
   }
 
-  connection.sendBundle({ ...bundle, spans: format.transformSpans(bundle.spans) }, finalLambdaRequest, cb);
+  const spans = format.transformSpans(bundle.spans);
+
+  connection.sendBundle({ spans, metrics: bundle.metrics }, finalLambdaRequest, cb);
 };
 
 /**
