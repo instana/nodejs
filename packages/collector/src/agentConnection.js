@@ -29,6 +29,7 @@ const paddingForInodeAndFileDescriptor = 200;
 //       profiles. We increase it to 20mb and see if that helps.
 const maxContentLength = 1024 * 1024 * 20;
 let maxContentErrorHasBeenLogged = false;
+let maxContentErrorForLogsHasBeenLogged = false;
 
 const http = uninstrumentedHttp.http;
 let isConnected = false;
@@ -399,6 +400,15 @@ exports.sendSpans = function sendSpans({ spans, target, cb }) {
  */
 exports.sendLogs = function sendLogs({ logs, target, cb }) {
   const callback = util.atMostOnce('callback for sendLogs', err => {
+    if (err && err instanceof PayloadTooLargeError) {
+      if (!maxContentErrorForLogsHasBeenLogged) {
+        logger.warn('Failed to send logs to the agent because the payload is too large. Dropping this batch of logs.');
+        maxContentErrorForLogsHasBeenLogged = true;
+      } else {
+        logger.debug('Dropping a batch of logs because the payload is too large.');
+      }
+      return cb();
+    }
     if (err) {
       logger.debug(`Failed to send logs: ${err.message}`);
     }
