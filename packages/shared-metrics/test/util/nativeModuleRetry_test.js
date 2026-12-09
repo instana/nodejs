@@ -90,6 +90,66 @@ describe('shared-metrics/util/nativeModuleRetry', function () {
     });
   });
 
+  it('should skip native addon extraction and emit "failed" when tar is not available', done => {
+    nativeModuleRetry = proxyquire('../../src/util/nativeModuleRetry', {
+      tar: null,
+      '@instana/core': { uninstrumentedFs: makeFsStub() }
+    });
+    nativeModuleRetry.init({ logger });
+
+    const emitter = nativeModuleRetry.loadNativeAddOn(makeOpts());
+
+    emitter.once('failed', () => {
+      try {
+        expect(logger.debug.called).to.be.true;
+        const logged = logger.debug
+          .getCalls()
+          .some(call => typeof call.args[0] === 'string' && call.args[0].includes("'tar' module is not available"));
+        expect(logged).to.be.true;
+        done();
+      } catch (err) {
+        done(err);
+      }
+    });
+
+    emitter.once('loaded', () => {
+      done(new Error('Expected "failed" event, got "loaded"'));
+    });
+  });
+
+  it('should unpack and copy precompiled build when tar is available', done => {
+    const tarXStub = sinon.stub().resolves();
+    const cpStub = sinon.stub().resolves();
+
+    nativeModuleRetry = proxyquire('../../src/util/nativeModuleRetry', {
+      tar: { x: tarXStub },
+      '@instana/core': {
+        uninstrumentedFs: {
+          stat: sinon.stub().callsFake((_p, cb) => cb(null, { isFile: () => true })),
+          promises: { cp: cpStub }
+        }
+      }
+    });
+    nativeModuleRetry.init({ logger });
+
+    const emitter = nativeModuleRetry.loadNativeAddOn(makeOpts());
+
+    // Fails on attemptRequire after copying because non-existent module
+    emitter.once('failed', () => {
+      try {
+        expect(tarXStub.calledOnce).to.be.true;
+        expect(cpStub.calledOnce).to.be.true;
+        done();
+      } catch (err) {
+        done(err);
+      }
+    });
+
+    emitter.once('loaded', () => {
+      done(new Error('Expected "failed" event, got "loaded"'));
+    });
+  });
+
   describe('handling immutable runtime environments', () => {
     let dummyTarGzPath;
 

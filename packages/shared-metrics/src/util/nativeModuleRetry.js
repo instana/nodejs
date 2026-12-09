@@ -8,9 +8,17 @@
 const { uninstrumentedFs: fs } = require('@instana/core');
 const EventEmitter = require('events');
 const os = require('os');
-const tar = require('tar');
 const path = require('path');
 const detectLibc = require('detect-libc');
+
+/** @type {any} */
+let tar;
+try {
+  // eslint-disable-next-line import/no-extraneous-dependencies
+  tar = require('tar');
+} catch (e) {
+  // tar is an optional dependency and might not be available
+}
 
 /** @type {import('@instana/core/src/core').GenericLogger} */
 let logger;
@@ -187,6 +195,15 @@ function copyPrecompiled(opts, loaderEmitter, callback) {
 
     logger.info(`Found a precompiled version for ${opts.nativeModuleName} ${label}, unpacking.`);
 
+    if (!tar) {
+      logger.debug(
+        `Skipping precompiled addon extraction for ${opts.nativeModuleName}: 'tar' module is not available. ` +
+          'GC and event-loop metrics will not be available.'
+      );
+      callback(false);
+      return;
+    }
+
     // minizlib (bundled in tar) patches Buffer.concat temporarily during decompression.
     // In sandboxed environments (e.g. n8n Task Runner), Buffer.concat becomes non-writable
     // after startup. The patch fires inside an async stream listener.
@@ -249,11 +266,16 @@ function copyPrecompiled(opts, loaderEmitter, callback) {
             callback(false);
           });
       })
-      .catch(tarErr => {
-        logger.warn(`Unpacking the precompiled build for ${opts.nativeModuleName} ${label} failed.
+      .catch(
+        /**
+         * @param {*} tarErr
+         */
+        tarErr => {
+          logger.warn(`Unpacking the precompiled build for ${opts.nativeModuleName} ${label} failed.
           ${tarErr?.message} ${tarErr?.stack}`);
-        callback(false);
-      });
+          callback(false);
+        }
+      );
   });
 }
 
