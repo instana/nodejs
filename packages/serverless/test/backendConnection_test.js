@@ -1045,4 +1045,12 @@ describe('[UNIT] backend connector', () => {
       handlers.error(new Error('Extension offline'));
     });
   });
+
+  describe('downstream connection functions', () => {
+    ['sendSpans', 'sendLogs', 'sendMetrics', 'sendBundle'].forEach(name => {
+      it(`should export ${name}`, () => {
+        expect(backendConnector[name]).to.be.a('function');
+      });
+    });
+  });
 });
