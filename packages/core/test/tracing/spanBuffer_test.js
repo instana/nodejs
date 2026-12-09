@@ -1162,6 +1162,67 @@ describe('tracing/spanBuffer', () => {
     });
   });
 
+  describe('additional edge cases', () => {
+    let fakeLogger;
+
+    beforeEach(() => {
+      fakeLogger = testUtils.createFakeLogger();
+      sinon.spy(fakeLogger, 'warn');
+
+      downstreamConnectionStub = {
+        sendSpans: sinon.stub(),
+        sendMetrics: sinon.stub()
+      };
+
+      initSpanBuffer(
+        {
+          logger: fakeLogger,
+          tracing: {
+            maxBufferedSpans: 1000,
+            forceTransmissionStartingAt: 500,
+            initialTransmissionDelay: 1000,
+            transmissionDelay: 100,
+            spanBatchingEnabled: false,
+            activateImmediately: true,
+            otlp: { enabled: false }
+          }
+        },
+        downstreamConnectionStub
+      );
+    });
+
+    afterEach(() => {
+      spanBuffer.deactivate();
+    });
+
+    it('should ignore spans when spanBuffer is not active', () => {
+      spanBuffer.deactivate();
+      const span = createSpan(0, 10, '1');
+      spanBuffer.addSpan(span);
+      expect(spanBuffer.isEmpty()).to.be.true;
+    });
+
+    it('should ignore spans without trace ID and log a warning', () => {
+      spanBuffer.activate({ tracing: { spanBatchingEnabled: false } });
+      const span = createSpan(0, 10, '1');
+      delete span.t;
+      spanBuffer.addSpan(span);
+      expect(spanBuffer.isEmpty()).to.be.true;
+      expect(fakeLogger.warn.calledOnce).to.be.true;
+    });
+
+    it('should handle getAndResetSpans and setIsFaaS', () => {
+      spanBuffer.activate({ tracing: { spanBatchingEnabled: false } });
+      spanBuffer.setIsFaaS(true);
+      const span = createSpan(0, 10, '1');
+      spanBuffer.addSpan(span);
+      expect(spanBuffer.isEmpty()).to.be.false;
+      const resetSpans = spanBuffer.getAndResetSpans();
+      expect(resetSpans).to.have.lengthOf(1);
+      expect(spanBuffer.isEmpty()).to.be.true;
+    });
+  });
+
   function timestamp(offset) {
     return start + offset;
   }
