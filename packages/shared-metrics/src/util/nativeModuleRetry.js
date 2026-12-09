@@ -8,9 +8,24 @@
 const { uninstrumentedFs: fs } = require('@instana/core');
 const EventEmitter = require('events');
 const os = require('os');
-const tar = require('tar');
 const path = require('path');
+const zlib = require('zlib');
+const { pipeline } = require('stream/promises');
 const detectLibc = require('detect-libc');
+
+/**
+ * Extracts a .tar.gz archive into the given directory.
+ * modern-tar is an ES module, hence it needs to be loaded via dynamic import to support CommonJS on all Node.js
+ * versions we support.
+ *
+ * @param {string} file
+ * @param {string} cwd
+ * @returns {Promise<void>}
+ */
+async function extractTarGz(file, cwd) {
+  const { unpackTar } = await import('modern-tar/fs');
+  await pipeline(fs.createReadStream(file), zlib.createGunzip(), unpackTar(cwd));
+}
 
 /** @type {import('@instana/core/src/core').GenericLogger} */
 let logger;
@@ -187,30 +202,11 @@ function copyPrecompiled(opts, loaderEmitter, callback) {
 
     logger.info(`Found a precompiled version for ${opts.nativeModuleName} ${label}, unpacking.`);
 
-    // minizlib (bundled in tar) patches Buffer.concat temporarily during decompression.
-    // In sandboxed environments (e.g. n8n Task Runner), Buffer.concat becomes non-writable
-    // after startup. The patch fires inside an async stream listener.
-    // Guard upfront before any stream is created.
-    const bufferConcatDescriptor = Object.getOwnPropertyDescriptor(Buffer, 'concat');
-    if (bufferConcatDescriptor && !bufferConcatDescriptor.writable && !bufferConcatDescriptor.set) {
-      logger.debug(
-        `Skipping precompiled addon extraction for ${opts.nativeModuleName}: Buffer.concat is ` +
-          'non-writable in this environment. ' +
-          'GC and event-loop metrics will not be available.'
-      );
-      callback(false);
-      return;
-    }
-
-    tar
-      .x({
-        cwd: os.tmpdir(),
-        file: precompiledTarGzPath
-      })
+    extractTarGz(precompiledTarGzPath, os.tmpdir())
       .then(() => {
         // See below for the reason why we append 'precompiled' to the path.
-        const targetDir = path.join(opts.nativeModulePath, 'precompiled');
-        const sourceDir = path.join(os.tmpdir(), opts.nativeModuleName);
+        const targetDir = path.join(/** @type {string} */ (opts.nativeModulePath), 'precompiled');
+        const sourceDir = path.join(os.tmpdir(), /** @type {string} */ (opts.nativeModuleName));
         logger.debug(
           `Copying the precompiled build for ${opts.nativeModuleName} ${label} from ${sourceDir} to ${targetDir}.`
         );
