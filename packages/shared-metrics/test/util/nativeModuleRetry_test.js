@@ -6,7 +6,7 @@
 
 const { expect } = require('chai');
 const sinon = require('sinon');
-const proxyquire = require('proxyquire').noPreserveCache();
+const proxyquire = require('proxyquire').noPreserveCache().noCallThru();
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
