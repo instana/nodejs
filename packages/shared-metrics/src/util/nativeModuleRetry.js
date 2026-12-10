@@ -22,6 +22,12 @@ try {
   // tar is an optional dependency and might not be available
 }
 
+if (!tar) {
+  // tar is not available (Node.js < 22). We fall back to our minimal in-house implementation, which supports
+  // everything we need (tar.x for our own precompiled .tar.gz archives). See untar.js.
+  tar = require('./untar');
+}
+
 /** @type {import('@instana/core/src/core').GenericLogger} */
 let logger;
 
@@ -197,15 +203,6 @@ function copyPrecompiled(opts, loaderEmitter, callback) {
 
     logger.info(`Found a precompiled version for ${opts.nativeModuleName} ${label}, unpacking.`);
 
-    if (!tar) {
-      logger.debug(
-        `Skipping precompiled addon extraction for ${opts.nativeModuleName}: 'tar' module is not available. ` +
-          'GC and event-loop metrics will not be available.'
-      );
-      callback(false);
-      return;
-    }
-
     // minizlib (bundled in tar) patches Buffer.concat temporarily during decompression.
     // In sandboxed environments (e.g. n8n Task Runner), Buffer.concat becomes non-writable
     // after startup. The patch fires inside an async stream listener.
@@ -221,11 +218,15 @@ function copyPrecompiled(opts, loaderEmitter, callback) {
       return;
     }
 
-    tar
-      .x({
-        cwd: os.tmpdir(),
-        file: precompiledTarGzPath
-      })
+    // Promise.resolve().then(...) makes sure that synchronous throws of tar.x (tar package or our built-in
+    // fallback) end up in the catch handler below and are handled like asynchronous failures.
+    Promise.resolve()
+      .then(() =>
+        tar.x({
+          cwd: os.tmpdir(),
+          file: precompiledTarGzPath
+        })
+      )
       .then(() => {
         // See below for the reason why we append 'precompiled' to the path.
         const targetDir = path.join(opts.nativeModulePath, 'precompiled');
