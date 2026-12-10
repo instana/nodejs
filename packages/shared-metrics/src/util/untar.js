@@ -74,6 +74,8 @@ exports.x = async function x({ cwd, file }) {
   let paxHeaders = {};
   /** @type {string | null} */
   let longName = null;
+  /** @type {string | null} */
+  let longLinkName = null;
   let offset = 0;
 
   while (offset + BLOCK <= archive.length) {
@@ -83,8 +85,12 @@ exports.x = async function x({ cwd, file }) {
       break;
     }
 
+    if (!hasValidChecksum(header)) {
+      throw new Error('Invalid tar header checksum.');
+    }
+
     const type = String.fromCharCode(header[156] || 48);
-    const isMetaHeader = type === 'x' || type === 'g' || type === 'L';
+    const isMetaHeader = type === 'x' || type === 'g' || type === 'L' || type === 'K';
     // A PAX "size" record only applies to the next real entry, never to meta headers (PAX/GNU long name). Applying it
     // to meta headers would lead to a parser differential (file smuggling).
     const size =
@@ -105,12 +111,16 @@ exports.x = async function x({ cwd, file }) {
     } else if (type === 'L') {
       longName = cString(body);
       continue;
+    } else if (type === 'K') {
+      longLinkName = cString(body);
+      continue;
     }
 
     const name = paxHeaders.path || longName || entryName(header);
-    const linkName = paxHeaders.linkpath || cString(header.subarray(157, 257));
+    const linkName = paxHeaders.linkpath || longLinkName || cString(header.subarray(157, 257));
     paxHeaders = {};
     longName = null;
+    longLinkName = null;
 
     // macOS AppleDouble metadata files (._foo) are not needed
     if (path.basename(name).startsWith('._')) {
@@ -137,6 +147,25 @@ exports.x = async function x({ cwd, file }) {
     // all other types (symlinks, devices, ...) are intentionally ignored
   }
 };
+
+/**
+ * Verifies the header checksum: the sum of all header bytes, with the checksum field itself counted as spaces. Some
+ * old tar implementations calculated the sum with signed bytes, which is accepted as well.
+ *
+ * @param {Buffer} header
+ * @returns {boolean}
+ */
+function hasValidChecksum(header) {
+  const expected = parseOctal(header.subarray(148, 156));
+  let unsigned = 0;
+  let signed = 0;
+  for (let i = 0; i < BLOCK; i++) {
+    const byte = i >= 148 && i < 156 ? 0x20 : header[i];
+    unsigned += byte;
+    signed += byte > 127 ? byte - 256 : byte;
+  }
+  return expected === unsigned || expected === signed;
+}
 
 /**
  * @param {Buffer} buf

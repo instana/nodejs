@@ -30,6 +30,16 @@ function octal(value, length) {
 }
 
 /**
+ * Recalculates the checksum of a header (needed after a header has been modified by hand).
+ */
+function fixChecksum(buf) {
+  buf.write('        ', 148);
+  const sum = buf.reduce((acc, b) => acc + b, 0);
+  buf.write(`${octal(sum, 7)} `, 148);
+  return buf;
+}
+
+/**
  * Builds a single 512 byte tar header.
  */
 function header({ name, size = 0, type = '0', linkname = '', prefix = '', mode = 0o644, magic = 'ustar\0' }) {
@@ -45,9 +55,7 @@ function header({ name, size = 0, type = '0', linkname = '', prefix = '', mode =
   buf.write(linkname, 157, 100);
   buf.write(`${magic}00`, 257);
   buf.write(prefix, 345, 155);
-  const sum = buf.reduce((acc, b) => acc + b, 0);
-  buf.write(`${octal(sum, 7)} `, 148);
-  return buf;
+  return fixChecksum(buf);
 }
 
 function padded(content) {
@@ -115,8 +123,48 @@ describe('shared-metrics/util/untar', function () {
       hdr.fill(0, 124, 136);
       hdr[124] = 0x80;
       hdr.writeUInt32BE(body.length, 132);
+      fixChecksum(hdr);
       await extract(Buffer.concat([hdr, padded(body)]));
       expect(read('b256.txt')).to.equal('base256');
+    });
+
+    it('supports a valid PAX size record for the following entry', async () => {
+      const body = Buffer.from('pax-size');
+      // the size field of the header itself is 0, the real size is only given via PAX
+      await extract(
+        entry({ name: 'p', type: 'x' }, paxRecord('size', String(body.length))),
+        Buffer.concat([header({ name: 'sized.txt', size: 0 }), padded(body)])
+      );
+      expect(read('sized.txt')).to.equal('pax-size');
+    });
+
+    it('supports a name with exactly 100 bytes (no NUL terminator)', async () => {
+      const name = 'n'.repeat(100);
+      await extract(entry({ name }, 'x'));
+      expect(read(name)).to.equal('x');
+    });
+
+    it('supports old V7 headers without ustar magic', async () => {
+      const hdr = header({ name: 'v7.txt', size: 2 });
+      hdr.fill(0, 257, 265);
+      fixChecksum(hdr);
+      await extract(Buffer.concat([hdr, padded('v7')]));
+      expect(read('v7.txt')).to.equal('v7');
+    });
+
+    it('treats a NUL type byte and empty numeric fields (old tar implementations) as a regular, empty file', async () => {
+      const hdr = header({ name: 'old.txt' });
+      hdr[156] = 0;
+      hdr.fill(0, 100, 124); // mode, uid, gid
+      hdr.fill(0, 124, 136); // size
+      fixChecksum(hdr);
+      await extract(hdr);
+      expect(read('old.txt')).to.equal('');
+    });
+
+    it('supports a directory entry for the extraction directory itself', async () => {
+      await extract(entry({ name: './', type: '5' }), entry({ name: './a.txt' }, 'a'));
+      expect(read('a.txt')).to.equal('a');
     });
 
     it('creates missing parent directories when there is no explicit directory entry', async () => {
@@ -175,6 +223,31 @@ describe('shared-metrics/util/untar', function () {
         entry({ name: 'b/link.node', type: '1', linkname: 'a/orig.node' })
       );
       expect(read('b/link.node')).to.equal('binary');
+    });
+
+    it('supports PAX linkpath and GNU long link names for hard links', async () => {
+      const longTarget = `${'t'.repeat(120)}.node`;
+      await extract(
+        entry({ name: '././@LongLink', type: 'L' }, `${longTarget}\0`),
+        entry({ name: 'cut' }, 'binary'),
+        entry({ name: '././@LongLink', type: 'K' }, `${longTarget}\0`),
+        entry({ name: 'gnu-link.node', type: '1', linkname: 'cut' }),
+        entry({ name: 'p', type: 'x' }, paxRecord('linkpath', longTarget)),
+        entry({ name: 'pax-link.node', type: '1', linkname: 'cut' })
+      );
+      expect(read('gnu-link.node')).to.equal('binary');
+      expect(read('pax-link.node')).to.equal('binary');
+    });
+
+    it('rejects a hard link to an entry that does not exist', async () => {
+      let error;
+      try {
+        await extract(entry({ name: 'link', type: '1', linkname: 'missing.txt' }));
+      } catch (e) {
+        error = e;
+      }
+      expect(error).to.be.an('error');
+      expect(error.code).to.equal('ENOENT');
     });
 
     it('rejects hard links pointing outside of the target directory', async () => {
@@ -305,6 +378,7 @@ describe('shared-metrics/util/untar', function () {
         const hdr = header({ name: 'neg.txt' });
         hdr.fill(0, 124, 136);
         hdr[124] = 0xff;
+        fixChecksum(hdr);
         let error;
         try {
           await extract(hdr);
@@ -312,6 +386,7 @@ describe('shared-metrics/util/untar', function () {
           error = e;
         }
         expect(error).to.be.an('error');
+        expect(error.message).to.match(/Invalid or truncated/);
       });
 
       ['Infinity', 'NaN', '-1', 'abc'].forEach(value => {
@@ -332,6 +407,33 @@ describe('shared-metrics/util/untar', function () {
           entry({ name: 'x' }, 'e')
         );
         expect(fs.readdirSync(dest)).to.deep.equal(['a.txt\n12 path=evil\n']);
+      });
+
+      it('rejects a header with an invalid checksum', async () => {
+        const hdr = entry({ name: 'a.txt' }, 'a');
+        hdr.write('0000000\0', 148);
+        let error;
+        try {
+          await extract(hdr);
+        } catch (e) {
+          error = e;
+        }
+        expect(error).to.be.an('error');
+        expect(error.message).to.match(/checksum/);
+        expect(fs.readdirSync(dest)).to.deep.equal([]);
+      });
+
+      it('rejects a header whose content was modified after the checksum was calculated', async () => {
+        const hdr = entry({ name: 'a.txt' }, 'a');
+        hdr.write('b.txt', 0);
+        let error;
+        try {
+          await extract(hdr);
+        } catch (e) {
+          error = e;
+        }
+        expect(error).to.be.an('error');
+        expect(error.message).to.match(/checksum/);
       });
 
       it('rejects a PAX record with an invalid length', async () => {
