@@ -58,15 +58,68 @@ describe('dispatcher', () => {
   describe('instana format', () => {
     beforeEach(() => init(false));
 
-    it('should forward the Lambda bundle unchanged and preserve the final-request flag', done => {
-      const bundle = { spans: [createSpan()], metrics: { plugins: [] } };
+    it('should transform the spans and send the Lambda bundle in one request with the final-request flag', done => {
+      const bundle = { spans: [createSpan(), createSpan({ t: undefined })], metrics: { plugins: [] } };
 
       dispatcher.exportBundle(bundle, true, error => {
         expect(error).to.not.exist;
         expect(connection.sendBundle.calledOnce).to.be.true;
         const [sentBundle, finalLambdaRequest] = connection.sendBundle.getCall(0).args;
-        expect(sentBundle).to.equal(bundle);
+        expect(sentBundle.metrics).to.equal(bundle.metrics);
+        expect(sentBundle.spans).to.be.an('array').with.lengthOf(1);
+        expect(sentBundle.spans[0]).to.have.property('t');
         expect(finalLambdaRequest).to.be.true;
+        done();
+      });
+    });
+
+    it('should send a Lambda bundle without metrics, e.g. on a Lambda timeout', done => {
+      const bundle = { spans: [createSpan()], metrics: {} };
+
+      dispatcher.exportBundle(bundle, true, error => {
+        expect(error).to.not.exist;
+        const [sentBundle] = connection.sendBundle.getCall(0).args;
+        expect(sentBundle.spans).to.have.lengthOf(1);
+        expect(sentBundle.metrics).to.deep.equal({});
+        done();
+      });
+    });
+
+    it('should not modify the bundle passed to exportBundle', done => {
+      const spans = [createSpan()];
+      const bundle = { spans, metrics: { plugins: [] } };
+
+      dispatcher.exportBundle(bundle, false, () => {
+        expect(bundle.spans).to.equal(spans);
+        expect(connection.sendBundle.getCall(0).args[0]).to.not.equal(bundle);
+        expect(connection.sendBundle.getCall(0).args[1]).to.be.false;
+        done();
+      });
+    });
+
+    it('should not use sendSpans, sendLogs or sendMetrics for the Lambda bundle', done => {
+      dispatcher.exportBundle({ spans: [createSpan()], metrics: { plugins: [] } }, true, () => {
+        expect(connection.sendSpans.called).to.be.false;
+        expect(connection.sendLogs.called).to.be.false;
+        expect(connection.sendMetrics.called).to.be.false;
+        done();
+      });
+    });
+
+    it('should report an error if the connection has no sendBundle', done => {
+      delete connection.sendBundle;
+
+      dispatcher.exportBundle({ spans: [createSpan()], metrics: {} }, true, error => {
+        expect(error.message).to.equal('Configured downstreamConnection has no function "sendBundle".');
+        done();
+      });
+    });
+
+    it('should hand the error of sendBundle to the callback', done => {
+      connection.sendBundle.callsFake((_bundle, _finalLambdaRequest, cb) => cb(new Error('bundle failed')));
+
+      dispatcher.exportBundle({ spans: [createSpan()], metrics: {} }, true, error => {
+        expect(error.message).to.equal('bundle failed');
         done();
       });
     });
@@ -126,14 +179,151 @@ describe('dispatcher', () => {
   describe('otlp format', () => {
     beforeEach(() => init(true));
 
-    it('should forward the Lambda bundle unchanged when OTLP is enabled', done => {
-      const bundle = { spans: [], metrics: { plugins: [] } };
-      dispatcher.exportBundle(bundle, true, error => {
-        expect(error).to.not.exist;
-        expect(connection.sendBundle.calledOnce).to.be.true;
-        expect(connection.sendBundle.getCall(0).args[0]).to.equal(bundle);
-        expect(connection.sendBundle.getCall(0).args[1]).to.be.true;
-        done();
+    describe('Lambda bundle', () => {
+      const metrics = { plugins: [{ data: { pid: 1, name: 'test-app' } }] };
+
+      function createBundle(spans, bundleMetrics = metrics) {
+        return { spans, metrics: bundleMetrics };
+      }
+
+      it('should split the Lambda bundle into traces and logs when OTLP is enabled', done => {
+        const bundle = createBundle([createSpan(), createLogSpan({ s: '1234567893' })]);
+
+        dispatcher.exportBundle(bundle, true, error => {
+          expect(error).to.not.exist;
+          expect(connection.sendBundle.called).to.be.false;
+          expect(connection.sendSpans.calledOnce).to.be.true;
+          expect(connection.sendLogs.calledOnce).to.be.true;
+          expect(connection.sendSpans.getCall(0).args[0].spans).to.have.property('resourceSpans');
+          expect(connection.sendLogs.getCall(0).args[0].logs).to.have.property('resourceLogs');
+          done();
+        });
+      });
+
+      it('should not export the Lambda metrics via OTLP yet', done => {
+        dispatcher.exportBundle(createBundle([createSpan()]), true, error => {
+          expect(error).to.not.exist;
+          expect(connection.sendSpans.calledOnce).to.be.true;
+          expect(connection.sendMetrics.called).to.be.false;
+          done();
+        });
+      });
+
+      it('should report an error of any signal when exporting a Lambda bundle', done => {
+        connection.sendSpans.callsFake(options => options.cb(new Error('traces failed')));
+
+        dispatcher.exportBundle(createBundle([createSpan()]), true, error => {
+          expect(error.message).to.equal('traces failed');
+          done();
+        });
+      });
+
+      it('should tell the connection where to deliver traces and logs', done => {
+        const bundle = createBundle([createSpan(), createLogSpan({ s: '1234567893' })]);
+
+        dispatcher.exportBundle(bundle, true, () => {
+          expect(connection.sendSpans.getCall(0).args[0].target).to.deep.include({ path: '/v1/traces', port: 4318 });
+          expect(connection.sendLogs.getCall(0).args[0].target).to.deep.include({ path: '/v1/logs', port: 4318 });
+          done();
+        });
+      });
+
+      it('should pass the configured endpoint url and headers to the connection', done => {
+        init(true, { endpoint: 'https://otlp.example.com/', headers: { 'x-api-key': 'k' } });
+        const bundle = createBundle([createSpan(), createLogSpan({ s: '1234567893' })]);
+
+        dispatcher.exportBundle(bundle, true, () => {
+          expect(connection.sendSpans.getCall(0).args[0].target.url).to.equal('https://otlp.example.com/v1/traces');
+          expect(connection.sendLogs.getCall(0).args[0].target.url).to.equal('https://otlp.example.com/v1/logs');
+          done();
+        });
+      });
+
+      it('should not call sendSpans if the bundle has only log spans', done => {
+        dispatcher.exportBundle(createBundle([createLogSpan()]), true, error => {
+          expect(error).to.not.exist;
+          expect(connection.sendSpans.called).to.be.false;
+          expect(connection.sendLogs.calledOnce).to.be.true;
+          done();
+        });
+      });
+
+      it('should not call sendLogs if the bundle has no log spans', done => {
+        dispatcher.exportBundle(createBundle([createSpan()]), true, error => {
+          expect(error).to.not.exist;
+          expect(connection.sendLogs.called).to.be.false;
+          expect(connection.sendSpans.calledOnce).to.be.true;
+          done();
+        });
+      });
+
+      it('should drop log spans and still send the rest if the connection has no sendLogs', done => {
+        delete connection.sendLogs;
+
+        dispatcher.exportBundle(createBundle([createSpan(), createLogSpan({ s: '1234567893' })]), true, error => {
+          expect(error).to.not.exist;
+          expect(connection.sendSpans.calledOnce).to.be.true;
+          done();
+        });
+      });
+
+      it('should call back without sending anything if the bundle is empty', done => {
+        dispatcher.exportBundle(createBundle([], {}), true, error => {
+          expect(error).to.not.exist;
+          expect(connection.sendSpans.called).to.be.false;
+          expect(connection.sendLogs.called).to.be.false;
+          expect(connection.sendMetrics.called).to.be.false;
+          expect(connection.sendBundle.called).to.be.false;
+          done();
+        });
+      });
+
+      it('should call back exactly once with the first error when both signals fail', done => {
+        const callback = sinon.spy();
+        connection.sendSpans.callsFake(options => options.cb(new Error('traces failed')));
+        connection.sendLogs.callsFake(options => options.cb(new Error('logs failed')));
+
+        dispatcher.exportBundle(createBundle([createSpan(), createLogSpan({ s: '1234567893' })]), true, error => {
+          callback(error);
+          expect(callback.calledOnce).to.be.true;
+          expect(error.message).to.equal('traces failed');
+          done();
+        });
+      });
+
+      it('should report an error of a signal without losing the other signal', done => {
+        connection.sendLogs.callsFake(options => options.cb(new Error('logs failed')));
+
+        dispatcher.exportBundle(createBundle([createSpan(), createLogSpan({ s: '1234567893' })]), true, error => {
+          expect(error.message).to.equal('logs failed');
+          expect(connection.sendSpans.calledOnce).to.be.true;
+          done();
+        });
+      });
+
+      it('should send the log spans as OTLP log records', done => {
+        dispatcher.exportBundle(createBundle([createLogSpan()]), true, () => {
+          const { logs } = connection.sendLogs.getCall(0).args[0];
+          expect(logs.resourceLogs[0].scopeLogs[0].logRecords).to.have.lengthOf(1);
+          done();
+        });
+      });
+
+      it('should call back once both signals have completed, also when they complete asynchronously', done => {
+        const completed = [];
+        const completeLater = (name, delay) => options =>
+          setTimeout(() => {
+            completed.push(name);
+            options.cb();
+          }, delay);
+        connection.sendSpans.callsFake(completeLater('traces', 20));
+        connection.sendLogs.callsFake(completeLater('logs', 10));
+
+        dispatcher.exportBundle(createBundle([createSpan(), createLogSpan({ s: '1234567893' })]), true, error => {
+          expect(error).to.not.exist;
+          expect(completed).to.have.members(['traces', 'logs']);
+          done();
+        });
       });
     });
 
@@ -226,6 +416,17 @@ describe('dispatcher', () => {
     it('should leave log spans out of the trace payload when transforming', () => {
       const payload = dispatcher.transformSpans([createSpan(), createLogSpan({ s: '1234567893' })]);
       expect(payload.resourceSpans[0].scopeSpans[0].spans).to.have.lengthOf(1);
+    });
+  });
+
+  it('should report an error when exporting a Lambda bundle without a valid connection', done => {
+    dispatcher.init({ logger: testUtils.createFakeLogger(), tracing: { otlp: { enabled: true } } }, null, {
+      pid: 4711
+    });
+
+    dispatcher.exportBundle({ spans: [createSpan()], metrics: {} }, true, error => {
+      expect(error.message).to.equal('No valid downstreamConnection available to export bundle.');
+      done();
     });
   });
 

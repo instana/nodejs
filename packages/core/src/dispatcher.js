@@ -235,7 +235,10 @@ exports.exportMetrics = function exportMetrics(payload, cb) {
 };
 
 /**
- * Forward the Lambda bundle unchanged so the serverless connection can preserve its final-request behavior.
+ * Exports the data of a Lambda invocation. The spans are expected in the internal format and get transformed here.
+ *
+ * Instana: send the Lambda bundle in one request so the serverless connection can preserve its final-request behavior.
+ * OTLP: there is no combined payload, so the spans are exported as separate signals (traces, logs).
  * @param {{ spans: InstanaSpans, metrics: Object<string, *> }} bundle
  * @param {boolean} finalLambdaRequest
  * @param {(error?: Error) => void} cb
@@ -245,11 +248,20 @@ exports.exportBundle = function exportBundle(bundle, finalLambdaRequest, cb) {
     return cb(new Error('No valid downstreamConnection available to export bundle.'));
   }
 
+  if (format === otlpFormat) {
+    // TODO: Lambda metrics (`bundle.metrics`) are not exported via OTLP yet. The OTLP metrics mappings only cover the
+    //       collector runtime metrics. The Lambda payload (sensorVersion, startTime, versions, npm package fields)
+    //       has none of them. Add Lambda mappings and send them once needed.
+    return otlpFormat.exportSpans(bundle.spans, error => cb(error));
+  }
+
   if (typeof connection.sendBundle !== 'function') {
     return cb(new Error('Configured downstreamConnection has no function "sendBundle".'));
   }
-  // TODO: Split Lambda bundles into per-signal exports for OTLP; retain sendBundle for Instana.
-  connection.sendBundle(bundle, finalLambdaRequest, cb);
+
+  const spans = format.transformSpans(bundle.spans);
+
+  connection.sendBundle({ spans, metrics: bundle.metrics }, finalLambdaRequest, cb);
 };
 
 /**
