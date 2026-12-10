@@ -13,6 +13,7 @@ const detectLibc = require('detect-libc');
 
 /** @type {any} */
 let tar;
+let usingExternalTarDependency = true;
 try {
   // tar@8 requires Node >= 22. It is an optional dependency and may not be installed (e.g. on Node 18/20).
   // @ts-ignore
@@ -25,6 +26,7 @@ try {
 if (!tar) {
   // tar is not available (Node.js < 22): fall back to our minimal tar.x implementation.
   tar = require('./untar');
+  usingExternalTarDependency = false;
 }
 
 /** @type {import('@instana/core/src/core').GenericLogger} */
@@ -35,6 +37,12 @@ let logger;
  */
 exports.init = function init(config) {
   logger = config.logger;
+
+  logger.debug(
+    usingExternalTarDependency
+      ? "Using the optional 'tar' dependency to unpack precompiled add-ons."
+      : 'Using the untar inhouse implementation to unpack precompiled add-ons.'
+  );
 };
 
 /**

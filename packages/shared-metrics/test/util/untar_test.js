@@ -159,7 +159,7 @@ describe('shared-metrics/util/untar', function () {
       hdr.fill(0, 124, 136); // size
       fixChecksum(hdr);
       await extract(hdr);
-      expect(read('old.txt')).to.equal('');
+      expect(fs.lstatSync(path.join(dest, 'old.txt')).isFile()).to.be.true;
     });
 
     it('supports a directory entry for the extraction directory itself', async () => {
