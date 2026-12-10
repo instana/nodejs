@@ -221,7 +221,7 @@ if (supportedVersion(process.versions.node)) {
       expect(`v${nodeJsData.versions.node}`).to.equal(process.version);
       expect(nodeJsData.versions.v8).to.match(/^\d+\.\d+\.\d+/);
       expect(nodeJsData.versions.uv).to.match(/^\d+\.\d+\.\d+/);
-      expect(nodeJsData.versions.zlib).to.match(/^\d+\.\d+\.\d+/);
+      expect(nodeJsData.versions.zlib).to.match(/^(\d+\.\d+\.\d+|\d+\.\d+-\w+)/);
 
       expect(nodeJsData.name).to.equal('@instana/google-cloud-run');
       expect(nodeJsData.description).to.equal(

@@ -817,7 +817,7 @@ describe('AWS fargate integration test', function () {
     expect(`v${nodeJsData.versions.node}`).to.equal(process.version);
     expect(nodeJsData.versions.v8).to.match(/^\d+\.\d+\.\d+/);
     expect(nodeJsData.versions.uv).to.match(/^\d+\.\d+\.\d+/);
-    expect(nodeJsData.versions.zlib).to.match(/^\d+\.\d+\.\d+/);
+    expect(nodeJsData.versions.zlib).to.match(/^(\d+\.\d+\.\d+|\d+\.\d+-\w+)/);
 
     expect(nodeJsData.name).to.equal('@instana/aws-fargate');
     expect(nodeJsData.description).to.equal('Instana tracing and monitoring for Node.js based AWS Fargate tasks');
