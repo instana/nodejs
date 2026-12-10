@@ -113,7 +113,7 @@ describe('shared-metrics/util/nativeModuleRetry', function () {
       try {
         expect(untarXStub.calledOnce).to.be.true;
         expect(cpStub.calledOnce).to.be.true;
-        expect(logger.debug.calledWithMatch('using the built-in extractor')).to.be.true;
+        expect(logger.debug.calledWithMatch('untar inhouse implementation')).to.be.true;
 
         done();
       } catch (err) {
