@@ -265,8 +265,8 @@
         "overrides": {
           "@opentelemetry/core": "^2.8.0",
           "@grpc/grpc-js": "^1.14.5",
-          "minimatch": "^11.0.1",
-          "glob": "^14.0.2"
+          "minimatch": "^11.0.8",
+          "glob": "^14.0.6"
         }
       }
     ],
@@ -707,7 +707,7 @@
       {
         "v": "5.0.0",
         "overrides": {
-          "minimatch": "^11.0.1",
+          "minimatch": "^11.0.8",
           "uuid": "^11.1.1"
         }
       }
@@ -838,7 +838,7 @@
         "v": "7.10.0"
       },
       {
-        "v": "6.21.0"
+        "v": "6.22.0"
       },
       {
         "v": "4.17.2",
@@ -865,7 +865,7 @@
         "node": ">=20.19"
       },
       {
-        "v": "6.13.12",
+        "v": "6.13.14",
         "overrides": {
           "ip-address": "^10.7.1"
         }
@@ -1146,7 +1146,11 @@
     "group": "messaging",
     "versions": [
       {
-        "v": "4.8.4"
+        "v": "4.8.4",
+        "overrides": {
+          "engine.io": "^6.6.13",
+          "ws": "^8.23.2"
+        }
       }
     ]
   },
@@ -1305,6 +1309,7 @@
         "node": ">=20.19.0 <23 || >=24",
         "skipValidation": true,
         "overrides": {
+          "cross-spawn": "^7.1.2",
           "deepmerge-ts": "^8.0.0",
           "effect": "3.22.1"
         }
@@ -1344,8 +1349,8 @@
         "v": "0.3.31",
         "overrides": {
           "brace-expansion": "^2.1.7",
-          "glob": "^14.0.2",
-          "minimatch": "^11.0.1"
+          "glob": "^14.0.6",
+          "minimatch": "^11.0.8"
         }
       }
     ],
@@ -1367,7 +1372,7 @@
         "overrides": {
           "moment": "^2.31.0",
           "brace-expansion": "^1.1.20",
-          "minimatch": "^11.0.1"
+          "minimatch": "^11.0.8"
         }
       }
     ],
@@ -1420,8 +1425,8 @@
       {
         "v": "6.6.0",
         "overrides": {
-          "glob": "^14.0.2",
-          "minimatch": "^11.0.1",
+          "glob": "^14.0.6",
+          "minimatch": "^11.0.8",
           "qs": "^6.16.0",
           "ts-deepmerge": "^8.0.0"
         }
