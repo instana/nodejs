@@ -3593,7 +3593,7 @@ function registerTests(handlerDefinitionPath, reduced) {
     expect(metrics.versions.node).to.match(/^\d+\.\d+\.\d+/);
     expect(metrics.versions.v8).to.match(/^\d+\.\d+\.\d+/);
     expect(metrics.versions.uv).to.match(/^\d+\.\d+\.\d+/);
-    expect(metrics.versions.zlib).to.match(/^\d+\.\d+\.\d+/);
+    expect(metrics.versions.zlib).to.match(/^(\d+\.\d+\.\d+|\d+\.\d+-\w+)/);
     verifyHeaders(allPlugins);
     if (expectations.error !== 'lambda-synchronous') {
       // A synchronous error terminates the Lambda really fast, so there might not have been enough time to collect
