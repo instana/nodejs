@@ -90,22 +90,29 @@ describe('shared-metrics/util/nativeModuleRetry', function () {
     });
   });
 
-  it('should skip native addon extraction and emit "failed" when tar is not available', done => {
+  it('should fall back to the built-in extractor when tar is not available', done => {
+    const untarXStub = sinon.stub().resolves();
+    const cpStub = sinon.stub().resolves();
+
     nativeModuleRetry = proxyquire('../../src/util/nativeModuleRetry', {
       tar: null,
-      '@instana/core': { uninstrumentedFs: makeFsStub() }
+      './untar': { x: untarXStub },
+      '@instana/core': {
+        uninstrumentedFs: {
+          stat: sinon.stub().callsFake((_p, cb) => cb(null, { isFile: () => true })),
+          promises: { cp: cpStub }
+        }
+      }
     });
     nativeModuleRetry.init({ logger });
 
     const emitter = nativeModuleRetry.loadNativeAddOn(makeOpts());
 
+    // Fails on attemptRequire after copying because non-existent module
     emitter.once('failed', () => {
       try {
-        expect(logger.debug.called).to.be.true;
-        const logged = logger.debug
-          .getCalls()
-          .some(call => typeof call.args[0] === 'string' && call.args[0].includes("'tar' module is not available"));
-        expect(logged).to.be.true;
+        expect(untarXStub.calledOnce).to.be.true;
+        expect(cpStub.calledOnce).to.be.true;
         done();
       } catch (err) {
         done(err);
@@ -114,6 +121,55 @@ describe('shared-metrics/util/nativeModuleRetry', function () {
 
     emitter.once('loaded', () => {
       done(new Error('Expected "failed" event, got "loaded"'));
+    });
+  });
+  [
+    { label: 'synchronously', makeStub: () => sinon.stub().throws(new Error('sync untar failure')) },
+    { label: 'asynchronously', makeStub: () => sinon.stub().rejects(new Error('async untar failure')) }
+  ].forEach(({ label, makeStub }) => {
+    it(`should log the standard warning and emit "failed" when the extraction fails ${label}`, done => {
+      const cpStub = sinon.stub().resolves();
+      let uncaught;
+      const uncaughtHandler = err => {
+        uncaught = err;
+      };
+      process.prependListener('uncaughtException', uncaughtHandler);
+
+      nativeModuleRetry = proxyquire('../../src/util/nativeModuleRetry', {
+        tar: null,
+        './untar': { x: makeStub() },
+        '@instana/core': {
+          uninstrumentedFs: {
+            stat: sinon.stub().callsFake((_p, cb) => cb(null, { isFile: () => true })),
+            promises: { cp: cpStub }
+          }
+        }
+      });
+      nativeModuleRetry.init({ logger });
+
+      const emitter = nativeModuleRetry.loadNativeAddOn(makeOpts());
+
+      emitter.once('failed', () => {
+        process.removeListener('uncaughtException', uncaughtHandler);
+        try {
+          expect(uncaught).to.be.undefined;
+          expect(cpStub.called).to.be.false;
+          const unpackWarning = logger.warn
+            .getCalls()
+            .some(call => typeof call.args[0] === 'string' && call.args[0].includes('Unpacking the precompiled build'));
+          expect(unpackWarning).to.be.true;
+          // the standard "could not load" message is logged by giveUp
+          expect(logger.warn.calledWith(makeOpts().message)).to.be.true;
+          done();
+        } catch (err) {
+          done(err);
+        }
+      });
+
+      emitter.once('loaded', () => {
+        process.removeListener('uncaughtException', uncaughtHandler);
+        done(new Error('Expected "failed" event, got "loaded"'));
+      });
     });
   });
 
