@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.11.1](https://github.com/instana/nodejs/compare/v6.11.0...v6.11.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* bumped import-in-the-middle from 3.5.3 to 3.7.0 ([#2899](https://github.com/instana/nodejs/issues/2899)) ([6a9f81b](https://github.com/instana/nodejs/commit/6a9f81b70ccddb4e7ed233db0d604e6bfd38b57e))
+
+
+
+
+
 # [6.11.0](https://github.com/instana/nodejs/compare/v6.10.1...v6.11.0) (2026-11-26)
 
 

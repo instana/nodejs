@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.11.1](https://github.com/instana/nodejs/compare/v6.11.0...v6.11.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* updated tar from v7 to v8 ([#2919](https://github.com/instana/nodejs/issues/2919)) ([8230e49](https://github.com/instana/nodejs/commit/8230e494dde38c9215de511716827cf024dfa220))
+
+
+
+
+
 # [6.11.0](https://github.com/instana/nodejs/compare/v6.10.1...v6.11.0) (2026-11-26)
 
 
