@@ -40,7 +40,7 @@
     }
   ],
   "scripts": {
-    "audit": "lerna run audit --stream",
+    "audit": "./bin/vulnerability/audit-local-package.sh",
     "commit": "cz",
     "commitlint": "commitlint --from $(git describe --tags --abbrev=0)",
     "doctoc": "doctoc README.md packages/collector/README.md",
