@@ -907,7 +907,8 @@ describe('agent connection/export endpoints', function () {
 
       const largeLogs = { data: 'x'.repeat(1024 * 1024 * 21) };
       const tooLargeWarning = /Failed to send logs to the agent because the payload is too large/;
-      const countTooLargeWarnings = () => logger.warn.getCalls().filter(call => tooLargeWarning.test(call.args[0])).length;
+      const countTooLargeWarnings = () =>
+        logger.warn.getCalls().filter(call => tooLargeWarning.test(call.args[0])).length;
 
       agentConnection.sendLogs({
         logs: largeLogs,
@@ -923,7 +924,9 @@ describe('agent connection/export endpoints', function () {
               // The second batch is also dropped without an error (so it is not re-queued), but not warned about again.
               expect(err2).to.not.exist;
               expect(countTooLargeWarnings()).to.equal(1);
-              expect(logger.debug).to.have.been.calledWithMatch(/Dropping a batch of logs because the payload is too large/);
+              expect(logger.debug).to.have.been.calledWithMatch(
+                /Dropping a batch of logs because the payload is too large/
+              );
               // The payload is rejected before any HTTP request is made.
               expect(requests).to.have.lengthOf(0);
               done();
