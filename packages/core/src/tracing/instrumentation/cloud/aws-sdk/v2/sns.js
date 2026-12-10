@@ -90,7 +90,7 @@ class InstanaAWSSNS extends InstanaAWSProduct {
             })
             .catch(err => {
               this.finishSpan(err, span);
-              return err;
+              throw err;
             });
         });
       }

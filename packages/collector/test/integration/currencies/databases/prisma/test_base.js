@@ -174,7 +174,7 @@ module.exports = function (name, version, isLatest, mode) {
   function verifyReadResponse(response, withError) {
     if (withError) {
       if (majorVersion >= 5) {
-        expect(response).to.include('PrismaClientValidationError');
+        expect(response).to.include('Unknown argument `email`');
       } else {
         expect(response).to.include('Unknown arg `email` in where.email');
       }

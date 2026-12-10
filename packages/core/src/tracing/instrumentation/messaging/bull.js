@@ -107,7 +107,7 @@ function instrumentedJobCreate(ctx, originalJobCreate, originalArgs, options) {
       })
       .catch(err => {
         finishSpan(err, null, span);
-        return err;
+        throw err;
       });
   });
 }
