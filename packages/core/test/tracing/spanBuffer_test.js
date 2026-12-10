@@ -1221,6 +1221,21 @@ describe('tracing/spanBuffer', () => {
       expect(resetSpans).to.have.lengthOf(1);
       expect(spanBuffer.isEmpty()).to.be.true;
     });
+
+    it('should return the spans of getAndResetSpans without transforming them', () => {
+      spanBuffer.activate({ tracing: { spanBatchingEnabled: false } });
+      const span = createSpan(0, 10, '1');
+      spanBuffer.addSpan(span);
+      const transformSpans = sinon.spy(dispatcher, 'transformSpans');
+
+      try {
+        const resetSpans = spanBuffer.getAndResetSpans();
+        expect(resetSpans[0]).to.equal(span);
+        expect(transformSpans.called).to.be.false;
+      } finally {
+        transformSpans.restore();
+      }
+    });
   });
 
   function timestamp(offset) {

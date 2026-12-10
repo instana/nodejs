@@ -1013,7 +1013,8 @@ describe('[UNIT] backend connector', () => {
 
     it('should handle timeout when talking to Lambda extension and retry then fallback to serverless acceptor', done => {
       backendConnector.init({ config, useLambdaExtension: true, retries: true });
-      const extensionRequests = () => httpRequestStub.getCalls().filter(c => c.firstArg.path === '/bundle' || c.firstArg.path === '/traces');
+      const extensionRequests = () =>
+        httpRequestStub.getCalls().filter(c => c.firstArg.path === '/bundle' || c.firstArg.path === '/traces');
       backendConnector.sendSpans({
         spans: [{ n: 'test' }],
         cb: err => {
@@ -1030,7 +1031,8 @@ describe('[UNIT] backend connector', () => {
 
     it('should handle error when talking to Lambda extension and retry then fallback to serverless acceptor', done => {
       backendConnector.init({ config, useLambdaExtension: true, retries: true });
-      const extensionRequests = () => httpRequestStub.getCalls().filter(c => c.firstArg.path === '/bundle' || c.firstArg.path === '/traces');
+      const extensionRequests = () =>
+        httpRequestStub.getCalls().filter(c => c.firstArg.path === '/bundle' || c.firstArg.path === '/traces');
       backendConnector.sendSpans({
         spans: [{ n: 'test' }],
         cb: err => {
