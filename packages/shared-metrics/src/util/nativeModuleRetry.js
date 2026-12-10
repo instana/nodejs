@@ -23,8 +23,7 @@ try {
 }
 
 if (!tar) {
-  // tar is not available (Node.js < 22). We fall back to our minimal in-house implementation, which supports
-  // everything we need (tar.x for our own precompiled .tar.gz archives). See untar.js.
+  // tar is not available (Node.js < 22): fall back to our minimal tar.x implementation.
   tar = require('./untar');
 }
 
