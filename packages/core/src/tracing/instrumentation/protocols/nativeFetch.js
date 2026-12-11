@@ -9,6 +9,7 @@
 const semver = require('semver');
 const cls = require('../../cls');
 const constants = require('../../constants');
+const { HTTP_CLIENT_SPAN_NAME } = require('../../spanNameMapper');
 const {
   getExtraHeadersFromFetchHeaders,
   getExtraHeadersCaseInsensitive,
@@ -100,7 +101,7 @@ function instrument() {
     return cls.ns.runAndReturn(() => {
       // NOTE: Check for parentSpan existence, because of allowRootExitSpan is being enabled
       const span = cls.startSpan({
-        spanName: 'node.http.client',
+        spanName: HTTP_CLIENT_SPAN_NAME,
         kind: constants.EXIT,
         traceId: parentSpan?.t,
         parentSpanId: parentSpan?.s

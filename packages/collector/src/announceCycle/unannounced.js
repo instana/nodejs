@@ -50,6 +50,7 @@ const maxRetryDelay = 60 * 1000; // one minute
  * @property {import('@instana/core/src/config/types').Disable} [disable]
  * @property {GlobalTracingConfig} [global]
  * @property {HTTPTracingConfig} [http]
+ * @property {import('@instana/core/src/config/types').SamplingConfig} [sampling]
  */
 
 /**
@@ -164,6 +165,7 @@ function applyAgentConfiguration(agentResponse) {
   applyPollRateConfiguration(agentResponse);
   applyDbBindVariablesConfiguration(agentResponse);
   applyServerTimingConfiguration(agentResponse);
+  applySamplingConfiguration(agentResponse);
 }
 
 /**
@@ -467,6 +469,20 @@ function applyDbBindVariablesConfiguration(agentResponse) {
   const allowedColumns = coreConfig.validators.allowedColumnsValidator(dbBindVarsFromAgent['allowed-columns']);
   if (allowedColumns !== undefined) {
     agentOpts.config.tracing.dbBindVariables.allowedColumns = allowedColumns;
+  }
+}
+
+/**
+ * @param {AgentAnnounceResponse} agentResponse
+ */
+function applySamplingConfiguration(agentResponse) {
+  const samplingFromAgent = agentResponse?.tracing?.sampling;
+  if (!samplingFromAgent || typeof samplingFromAgent !== 'object') return;
+
+  const normalized = coreConfig.normalizers.sampling.normalize(samplingFromAgent);
+  if (normalized) {
+    ensureNestedObjectExists(agentOpts.config, ['tracing']);
+    agentOpts.config.tracing.sampling = normalized;
   }
 }
 
