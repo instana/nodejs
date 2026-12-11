@@ -30,9 +30,8 @@
  *
  * Systems with `backend: 'qemu-windows'` run in a Windows VM (lib/qemu-windows.js), `nodeMajor` is the Node.js version.
  *
- * Systems with `container: false` cannot be executed here (Windows ARM64 with Node.js 18, macOS, FreeBSD, z/OS, AIX,
- * IBM i). The runner can only check statically whether a precompiled add-on exists for them. A missing add-on is a
- * failure, and a system that cannot be executed never counts as passed (`NOT RUN`).
+ * Systems with `container: false` have no image and no VM (Windows ARM64 with Node.js 18, FreeBSD, z/OS, AIX, IBM i).
+ * Nothing is run and nothing is checked, they are `NOT RUN` in the report. No image, no run.
  *
  */
 

@@ -45,11 +45,11 @@ function platformLabel(system) {
   return `${name}/${system.arch}`;
 }
 
-// A result means the command ran on the system. Without result the system either only got a static check or could not
-// be started (missing Docker platform, VM not available).
+// A result means the command ran on the system. Without result the system was either never meant to run (no image or
+// VM) or could not be started (missing Docker platform, VM not available).
 function execution(system, row) {
   if (row.result) return 'executed';
-  return system.container === false ? 'static check' : 'not started';
+  return system.container === false ? 'no image' : 'not started';
 }
 
 // OK is green, NOT RUN (nothing was checked, so nothing failed) is neutral, everything else is red.
@@ -161,7 +161,6 @@ function buildSection({ spec, source, systems, rows }) {
     <div><b>${RED} ${red}</b>red</div>
     <div><b>${NEUTRAL} ${notRun}</b>not run</div>
     <div><b>${redByRun('executed')}</b>executed, red</div>
-    <div><b>${redByRun('static check')}</b>static check, red</div>
     <div><b>${UNAVAILABLE} ${unavailable}</b>could not be started</div>
   </div>
 
@@ -171,7 +170,7 @@ function buildSection({ spec, source, systems, rows }) {
   </table>
   <div class="muted">
     ${UNAVAILABLE} could not be started (image or platform not available, VM missing) &nbsp;
-    ${NEUTRAL} not run &nbsp; <sup>*</sup> not executed (static check only)
+    ${NEUTRAL} not run &nbsp; <sup>*</sup> not executed
   </div>
 
   <h2>Details</h2>

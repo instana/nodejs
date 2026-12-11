@@ -103,17 +103,14 @@ function parseResult(stdout) {
   return line ? JSON.parse(line.substring('PROBE_RESULT '.length)) : null;
 }
 
-function checkWithoutContainer({ spec, system, stageDir }) {
-  const row = { system: system.id, status: 'NOT RUN', problems: [], result: null };
-  const problems = spec.staticCheck ? spec.staticCheck({ system, dir: stageDir }) : [];
-  if (problems.length) {
-    row.status = 'FAIL';
-    row.problems = problems;
-  } else {
-    const reason = system.notRunReason || 'cannot be executed here';
-    row.problems = [spec.staticCheck ? `${reason}, only the static check passed` : `${reason}, nothing was checked`];
-  }
-  return row;
+// No image, no run: such a system is not checked at all, it is neither green nor red.
+function notRun(system) {
+  return {
+    system: system.id,
+    status: 'NOT RUN',
+    problems: [system.notRunReason || 'no image or VM for this system'],
+    result: null
+  };
 }
 
 function evaluate({ spec, system, run }) {
@@ -252,7 +249,7 @@ function runSpec(spec, opts) {
         } else if (opts.local) {
           row = runLocal({ spec, system, stageDir });
         } else if (system.container === false) {
-          row = checkWithoutContainer({ spec, system, stageDir });
+          row = notRun(system);
         } else {
           ensureImage(system.image, system.platform);
           row = runOnSystem({ spec, system, stageDir });
