@@ -55,6 +55,53 @@ exports.stringValidator = function stringValidator(value) {
 
 /**
  * @param {any} value
+ * @returns {string|undefined}
+ */
+exports.urlValidator = function urlValidator(value) {
+  if (typeof value !== 'string') return undefined;
+
+  const trimmed = value.trim();
+  if (trimmed === '') return undefined;
+
+  try {
+    const { protocol } = new URL(trimmed);
+    if (protocol === 'http:' || protocol === 'https:') {
+      return trimmed;
+    }
+  } catch (e) {
+    // invalid URL
+  }
+
+  return undefined;
+};
+
+/**
+ * @param {any} value
+ * @returns {Record<string, string>|undefined}
+ */
+exports.otlpHeadersValidator = function otlpHeadersValidator(value) {
+  /** @type {Record<string, string>} */
+  const headers = {};
+
+  if (typeof value === 'string') {
+    value.split(',').forEach(pair => {
+      const separatorIdx = pair.indexOf('=');
+      if (separatorIdx <= 0) return;
+      const key = pair.slice(0, separatorIdx).trim();
+      const val = pair.slice(separatorIdx + 1).trim();
+      if (key) headers[key] = val;
+    });
+  } else if (value && typeof value === 'object' && !Array.isArray(value)) {
+    Object.keys(value).forEach(key => {
+      if (typeof value[key] === 'string') headers[key] = value[key];
+    });
+  }
+
+  return Object.keys(headers).length > 0 ? headers : undefined;
+};
+
+/**
+ * @param {any} value
  * @returns {boolean|undefined}
  */
 exports.validateTruthyBoolean = function validateTruthyBoolean(value) {

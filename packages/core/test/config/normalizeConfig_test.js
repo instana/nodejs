@@ -60,6 +60,10 @@ describe('config.normalizeConfig', () => {
     delete process.env.INSTANA_IGNORE_ENDPOINTS_PATH;
     delete process.env.INSTANA_IGNORE_ENDPOINTS_DISABLE_SUPPRESSION;
     delete process.env.INSTANA_TRACING_OTLP_ENABLED;
+    delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
+    delete process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT;
+    delete process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT;
+    delete process.env.OTEL_EXPORTER_OTLP_HEADERS;
     delete process.env.INSTANA_TRACING_HTTP_EXIT_CLASSIFY_ALL_4XX_AS_ERRORS;
     delete process.env.INSTANA_TRACING_HTTP_EXIT_CLASSIFY_AS_ERRORS;
     delete process.env.INSTANA_TRACING_CAPTURE_LOG_LEVEL;
@@ -2322,6 +2326,105 @@ describe('config.normalizeConfig', () => {
           semConvVersion: '1.23'
         });
       });
+
+      describe('endpoints and headers', () => {
+        it('should read the options from in-code config', () => {
+          const config = coreConfig.normalize({
+            userConfig: {
+              tracing: {
+                otlp: {
+                  endpoint: 'http://collector:4318',
+                  traces: { endpoint: 'http://collector:4318/custom/traces' },
+                  logs: { endpoint: 'http://collector:4318/custom/logs' },
+                  headers: { 'api-key': 'secret' }
+                }
+              }
+            }
+          });
+          expect(config.tracing.otlp).to.deep.equal({
+            enabled: false,
+            port: 4318,
+            semConvVersion: '1.23',
+            endpoint: 'http://collector:4318',
+            traces: { endpoint: 'http://collector:4318/custom/traces' },
+            logs: { endpoint: 'http://collector:4318/custom/logs' },
+            headers: { 'api-key': 'secret' }
+          });
+        });
+
+        it('should read only the traces endpoint', () => {
+          process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = 'http://collector:4318/custom/traces';
+          const config = coreConfig.normalize();
+          expect(config.tracing.otlp.traces).to.deep.equal({ endpoint: 'http://collector:4318/custom/traces' });
+          expect(config.tracing.otlp).to.not.have.property('logs');
+          expect(config.tracing.otlp).to.not.have.property('endpoint');
+        });
+
+        it('should read only the logs endpoint', () => {
+          process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT = 'http://collector:4318/custom/logs';
+          const config = coreConfig.normalize();
+          expect(config.tracing.otlp.logs).to.deep.equal({ endpoint: 'http://collector:4318/custom/logs' });
+          expect(config.tracing.otlp).to.not.have.property('traces');
+        });
+
+        it('should ignore an invalid signal endpoint from in-code config', () => {
+          const config = coreConfig.normalize({
+            userConfig: { tracing: { otlp: { traces: { endpoint: 'localhost:4318' } } } }
+          });
+          expect(config.tracing.otlp).to.not.have.property('traces');
+        });
+
+        it('should read the options from OTEL_EXPORTER_OTLP_* env vars', () => {
+          process.env.OTEL_EXPORTER_OTLP_ENDPOINT = 'http://collector:4318';
+          process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = 'http://collector:4318/custom/traces';
+          process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT = 'http://collector:4318/custom/logs';
+          process.env.OTEL_EXPORTER_OTLP_HEADERS = 'api-key=secret123, x-tenant-id=tenant1';
+          const config = coreConfig.normalize();
+          expect(config.tracing.otlp).to.deep.equal({
+            enabled: false,
+            port: 4318,
+            semConvVersion: '1.23',
+            endpoint: 'http://collector:4318',
+            traces: { endpoint: 'http://collector:4318/custom/traces' },
+            logs: { endpoint: 'http://collector:4318/custom/logs' },
+            headers: { 'api-key': 'secret123', 'x-tenant-id': 'tenant1' }
+          });
+        });
+
+        it('should give precedence to env vars over in-code config', () => {
+          process.env.OTEL_EXPORTER_OTLP_ENDPOINT = 'http://from-env:4318';
+          const config = coreConfig.normalize({
+            userConfig: { tracing: { otlp: { endpoint: 'http://from-code:4318' } } }
+          });
+          expect(config.tracing.otlp.endpoint).to.equal('http://from-env:4318');
+        });
+
+        it('should fall back to in-code config when the env var is invalid', () => {
+          process.env.OTEL_EXPORTER_OTLP_ENDPOINT = 'not a url';
+          const config = coreConfig.normalize({
+            userConfig: { tracing: { otlp: { endpoint: 'http://from-code:4318' } } }
+          });
+          expect(config.tracing.otlp.endpoint).to.equal('http://from-code:4318');
+        });
+
+        it('should ignore invalid headers', () => {
+          process.env.OTEL_EXPORTER_OTLP_HEADERS = 'invalid';
+          const config = coreConfig.normalize();
+          expect(config.tracing.otlp).to.not.have.property('headers');
+        });
+
+        it('should parse a single header such as x-instana-key from the env var', () => {
+          process.env.OTEL_EXPORTER_OTLP_HEADERS = 'x-instana-key=abc123ZQpKrHxMXNcvInQ';
+          const config = coreConfig.normalize();
+          expect(config.tracing.otlp.headers).to.deep.equal({ 'x-instana-key': 'abc123ZQpKrHxMXNcvInQ' });
+        });
+
+        it('should keep "=" characters inside of header values', () => {
+          process.env.OTEL_EXPORTER_OTLP_HEADERS = 'authorization=Basic dXNlcjpwYXNz==';
+          const config = coreConfig.normalize();
+          expect(config.tracing.otlp.headers).to.deep.equal({ authorization: 'Basic dXNlcjpwYXNz==' });
+        });
+      });
     });
 
     describe('preloadOpentelemetry', () => {
@@ -3194,6 +3297,115 @@ describe('config.normalizeConfig', () => {
           userConfig: { tracing: { disableServerTiming: false } }
         });
         expect(config.tracing.disableServerTiming).to.be.true;
+      });
+    });
+
+    describe('OTLP agent config', () => {
+      const agentOtlpConfig = {
+        tracing: {
+          otlp: {
+            enabled: true,
+            endpoint: 'http://otel-collector:4318',
+            headers: { 'api-key': 'secret123', 'x-tenant-id': 'tenant1' },
+            traces: { endpoint: 'http://instana-agent:4318/v1/traces' },
+            logs: { endpoint: 'http://instana-agent:4318/v1/logs' }
+          }
+        }
+      };
+
+      it('should apply the OTLP config from the agent when nothing else is configured', () => {
+        const config = coreConfig.normalize({});
+
+        coreConfig.update({ externalConfig: agentOtlpConfig, source: CONFIG_SOURCES.AGENT });
+
+        expect(config.tracing.otlp).to.deep.equal({
+          enabled: true,
+          port: 4318,
+          semConvVersion: '1.23',
+          endpoint: 'http://otel-collector:4318',
+          headers: { 'api-key': 'secret123', 'x-tenant-id': 'tenant1' },
+          traces: { endpoint: 'http://instana-agent:4318/v1/traces' },
+          logs: { endpoint: 'http://instana-agent:4318/v1/logs' }
+        });
+      });
+
+      it('in-code config should take precedence over the agent config, per attribute', () => {
+        const config = coreConfig.normalize({
+          userConfig: {
+            tracing: { otlp: { endpoint: 'http://from-code:4318', traces: { endpoint: 'http://from-code:4318/t' } } }
+          }
+        });
+
+        coreConfig.update({ externalConfig: agentOtlpConfig, source: CONFIG_SOURCES.AGENT });
+
+        expect(config.tracing.otlp.endpoint).to.equal('http://from-code:4318');
+        expect(config.tracing.otlp.traces.endpoint).to.equal('http://from-code:4318/t');
+        expect(config.tracing.otlp.logs.endpoint).to.equal('http://instana-agent:4318/v1/logs');
+        expect(config.tracing.otlp.enabled).to.be.true;
+      });
+
+      it('env vars should take precedence over the agent config', () => {
+        process.env.OTEL_EXPORTER_OTLP_ENDPOINT = 'http://from-env:4318';
+        process.env.OTEL_EXPORTER_OTLP_HEADERS = 'x-instana-key=from-env';
+        process.env.INSTANA_TRACING_OTLP_ENABLED = 'false';
+        const config = coreConfig.normalize({});
+
+        coreConfig.update({ externalConfig: agentOtlpConfig, source: CONFIG_SOURCES.AGENT });
+
+        expect(config.tracing.otlp.enabled).to.be.false;
+        expect(config.tracing.otlp.endpoint).to.equal('http://from-env:4318');
+        expect(config.tracing.otlp.headers).to.deep.equal({ 'x-instana-key': 'from-env' });
+      });
+
+      it('should not log the header values', () => {
+        const messages = [];
+        const originalDebug = fakeLogger.debug;
+        fakeLogger.debug = msg => messages.push(msg);
+
+        try {
+          coreConfig.normalize({});
+          coreConfig.update({ externalConfig: agentOtlpConfig, source: CONFIG_SOURCES.AGENT });
+        } finally {
+          fakeLogger.debug = originalDebug;
+        }
+
+        expect(messages.join('\n')).to.not.include('secret123');
+        expect(messages.join('\n')).to.not.include('tenant1');
+      });
+
+      it('should redact the value of each header path and still log the config path', () => {
+        const messages = [];
+        const originalDebug = fakeLogger.debug;
+        fakeLogger.debug = msg => messages.push(msg);
+
+        try {
+          coreConfig.normalize({});
+          coreConfig.update({ externalConfig: agentOtlpConfig, source: CONFIG_SOURCES.AGENT });
+        } finally {
+          fakeLogger.debug = originalDebug;
+        }
+
+        expect(messages).to.include(
+          '[config] config.tracing.otlp.headers.api-key <- agent:config.tracing.otlp.headers.api-key = "<redacted>"'
+        );
+        expect(messages).to.include(
+          '[config] config.tracing.otlp.headers.x-tenant-id <- agent:config.tracing.otlp.headers.x-tenant-id = "<redacted>"'
+        );
+      });
+
+      it('should not redact non-sensitive values', () => {
+        const messages = [];
+        const originalDebug = fakeLogger.debug;
+        fakeLogger.debug = msg => messages.push(msg);
+
+        try {
+          coreConfig.normalize({});
+          coreConfig.update({ externalConfig: agentOtlpConfig, source: CONFIG_SOURCES.AGENT });
+        } finally {
+          fakeLogger.debug = originalDebug;
+        }
+
+        expect(messages.join('\n')).to.include('http://otel-collector:4318');
       });
     });
 

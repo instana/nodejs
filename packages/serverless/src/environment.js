@@ -8,6 +8,12 @@
 const instanaEndpointUrlEnvVar = 'INSTANA_ENDPOINT_URL';
 const instanaAgentKeyEnvVar = 'INSTANA_AGENT_KEY';
 const instanaZoneEnvVar = 'INSTANA_ZONE';
+const otlpEnabledEnvVar = 'INSTANA_TRACING_OTLP_ENABLED';
+const otlpEndpointEnvVars = [
+  'OTEL_EXPORTER_OTLP_ENDPOINT',
+  'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT',
+  'OTEL_EXPORTER_OTLP_LOGS_ENDPOINT'
+];
 
 let logger;
 let valid = false;
@@ -29,8 +35,38 @@ exports.init = config => {
 };
 
 exports.validate = function validate({ validateInstanaAgentKey } = {}) {
+  if (isOtlpEnabled()) {
+    _validateOtlp();
+    return;
+  }
+
   _validate(process.env[instanaEndpointUrlEnvVar], process.env[instanaAgentKeyEnvVar], validateInstanaAgentKey);
 };
+
+// NOTE: validate runs before the config is normalized, because its result decides which module is loaded
+//       (activate/wrapper vs. noop). That is why the OTLP env vars are read directly here.
+//       OTLP enabled via in-code config is not considered at this stage.
+// TODO: use the normalized config once environment.js is refactored into the serverless normalize config.
+function isOtlpEnabled() {
+  const value = process.env[otlpEnabledEnvVar];
+  return typeof value === 'string' && ['true', '1'].includes(value.toLowerCase());
+}
+
+function _validateOtlp() {
+  const hasEndpoint = otlpEndpointEnvVars.some(name => process.env[name] && process.env[name].trim() !== '');
+
+  if (!hasEndpoint) {
+    logger.warn(
+      'OTLP export is enabled but no endpoint is configured. Set OTEL_EXPORTER_OTLP_ENDPOINT to send traces and ' +
+        'logs, or set OTEL_EXPORTER_OTLP_TRACES_ENDPOINT / OTEL_EXPORTER_OTLP_LOGS_ENDPOINT for a single signal. ' +
+        'No data will be reported.'
+    );
+    return;
+  }
+
+  logger.debug('Using the OTLP export format.');
+  valid = true;
+}
 
 // exposed for testing
 exports._reset = function _reset() {

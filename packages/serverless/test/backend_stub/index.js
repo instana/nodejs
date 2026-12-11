@@ -143,6 +143,33 @@ function acceptTraces(req, res) {
   return res.sendStatus(201);
 }
 
+app.post('/serverless/v1/traces', acceptOtlp('traces'));
+app.post('/serverless/v1/logs', acceptOtlp('logs'));
+
+function acceptOtlp(signal) {
+  return (req, res) => {
+    logger.info(`POST /v1/${signal}`);
+
+    receivedData.otlp[signal].push({ headers: req.headers, body: req.body });
+    if (unresponsive) {
+      return;
+    }
+    return res.status(200).json({});
+  };
+}
+
+app.get('/serverless/received/otlp/:signal', (req, res) => {
+  if (!receivedData.otlp[req.params.signal]) {
+    return res.sendStatus(404);
+  }
+  return res.json(receivedData.otlp[req.params.signal]);
+});
+
+app.delete('/serverless/received/otlp', (req, res) => {
+  receivedData.otlp = { traces: [], logs: [] };
+  return res.sendStatus(204);
+});
+
 app.post('/serverless/responsive', (req, res) => {
   unresponsive = req.query.responsive !== 'true';
   return res.sendStatus(204);
@@ -250,6 +277,7 @@ function resetReceivedData() {
     spans: [],
     rawBundles: [],
     rawMetrics: [],
-    rawSpanArrays: []
+    rawSpanArrays: [],
+    otlp: { traces: [], logs: [] }
   };
 }

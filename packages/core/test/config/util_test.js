@@ -28,6 +28,59 @@ describe('config.util', () => {
     delete process.env.TEST_TRUTHY_VAR;
   }
 
+  describe('log', () => {
+    let messages;
+    let originalDebug;
+
+    beforeEach(() => {
+      messages = [];
+      originalDebug = logger.debug;
+      logger.debug = msg => messages.push(msg);
+    });
+
+    afterEach(() => {
+      logger.debug = originalDebug;
+    });
+
+    it('should log the value', () => {
+      util.log({ configPath: 'config.a', source: CONFIG_SOURCES.INCODE, value: { k: 'v' } });
+
+      expect(messages).to.have.lengthOf(1);
+      expect(messages[0]).to.include('config.a');
+      expect(messages[0]).to.include('{"k":"v"}');
+    });
+
+    it('should redact the value when sensitive (non-env source)', () => {
+      util.log({ configPath: 'config.a', source: CONFIG_SOURCES.AGENT, value: 'secret123', sensitive: true });
+
+      expect(messages).to.have.lengthOf(1);
+      expect(messages[0]).to.include('config.a');
+      expect(messages[0]).to.include('"<redacted>"');
+      expect(messages[0]).to.not.include('secret123');
+    });
+
+    it('should redact the value when sensitive (env source)', () => {
+      util.log({
+        configPath: 'config.a',
+        source: CONFIG_SOURCES.ENV,
+        value: { 'x-key': 'secret123' },
+        envVarName: 'SOME_ENV',
+        sensitive: true
+      });
+
+      expect(messages).to.have.lengthOf(1);
+      expect(messages[0]).to.include('env:SOME_ENV');
+      expect(messages[0]).to.include('"<redacted>"');
+      expect(messages[0]).to.not.include('secret123');
+    });
+
+    it('should not log anything for the default source', () => {
+      util.log({ configPath: 'config.a', source: CONFIG_SOURCES.DEFAULT, value: 'secret123', sensitive: true });
+
+      expect(messages).to.have.lengthOf(0);
+    });
+  });
+
   describe('resolve - priority order (env > inCode > agent > default)', () => {
     it('should prioritize env over inCode, agent, and default', () => {
       process.env.TEST_ENV_VAR = '100';

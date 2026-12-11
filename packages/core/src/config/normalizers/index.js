@@ -6,6 +6,7 @@
 
 const disable = require('./disable');
 const ignoreEndpoints = require('./ignoreEndpoints');
+const otlp = require('./otlp');
 const stackTrace = require('./stackTrace');
 
 /**
@@ -18,4 +19,5 @@ exports.init = function init(config) {
 
 exports.disable = disable;
 exports.ignoreEndpoints = ignoreEndpoints;
+exports.otlp = otlp;
 exports.stackTrace = stackTrace;
