@@ -26,7 +26,7 @@ const configMeta = {};
 const configStore = {
   /**
    * @param {string} configPath
-   * @param {{ source: number }} obj
+   * @param {{ source: number, sensitive?: boolean }} obj
    */
   set(configPath, obj) {
     configMeta[configPath] = obj;
@@ -34,10 +34,20 @@ const configStore = {
 
   /**
    * @param {string} configPath - The config path
-   * @returns {{ source: number } | undefined}
+   * @returns {{ source: number, sensitive?: boolean } | undefined}
    */
   get(configPath) {
     return configMeta[configPath];
+  },
+
+  /**
+   * @param {string} configPath
+   * @returns {boolean}
+   */
+  isSensitive(configPath) {
+    return Object.keys(configMeta).some(
+      key => configMeta[key].sensitive && (configPath === key || configPath.startsWith(`${key}.`))
+    );
   },
 
   clear() {
@@ -1648,7 +1658,7 @@ function normalizeOtlpHeaders({ userConfig = {}, defaultConfig = {}, finalConfig
     [validators.otlpHeadersValidator]
   );
 
-  configStore.set('config.tracing.otlp.headers', { source });
+  configStore.set('config.tracing.otlp.headers', { source, sensitive: true });
   if (value !== undefined) {
     finalConfig.tracing.otlp.headers = value;
   }
@@ -1698,7 +1708,7 @@ exports.update = function update({ externalConfig = {}, source, target = current
       util.log({
         configPath: path,
         source,
-        value: path.startsWith('config.tracing.otlp.headers.') ? '<redacted>' : incomingValue
+        value: configStore.isSensitive(path) ? '<redacted>' : incomingValue
       });
     }
   });

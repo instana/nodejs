@@ -3372,6 +3372,41 @@ describe('config.normalizeConfig', () => {
         expect(messages.join('\n')).to.not.include('secret123');
         expect(messages.join('\n')).to.not.include('tenant1');
       });
+
+      it('should redact the value of each header path and still log the config path', () => {
+        const messages = [];
+        const originalDebug = fakeLogger.debug;
+        fakeLogger.debug = msg => messages.push(msg);
+
+        try {
+          coreConfig.normalize({});
+          coreConfig.update({ externalConfig: agentOtlpConfig, source: CONFIG_SOURCES.AGENT });
+        } finally {
+          fakeLogger.debug = originalDebug;
+        }
+
+        expect(messages).to.include(
+          '[config] config.tracing.otlp.headers.api-key <- agent:config.tracing.otlp.headers.api-key = "<redacted>"'
+        );
+        expect(messages).to.include(
+          '[config] config.tracing.otlp.headers.x-tenant-id <- agent:config.tracing.otlp.headers.x-tenant-id = "<redacted>"'
+        );
+      });
+
+      it('should not redact non-sensitive values', () => {
+        const messages = [];
+        const originalDebug = fakeLogger.debug;
+        fakeLogger.debug = msg => messages.push(msg);
+
+        try {
+          coreConfig.normalize({});
+          coreConfig.update({ externalConfig: agentOtlpConfig, source: CONFIG_SOURCES.AGENT });
+        } finally {
+          fakeLogger.debug = originalDebug;
+        }
+
+        expect(messages.join('\n')).to.include('http://otel-collector:4318');
+      });
     });
 
     describe('agent config', () => {
