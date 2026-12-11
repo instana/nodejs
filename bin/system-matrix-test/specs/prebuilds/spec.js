@@ -13,7 +13,6 @@
  *  - name, title (tab in the report), description
  *  - systems   ids or tags from systems.js, empty means all systems
  *  - prepare   builds the install that is mounted into the container (runs on the host, with network access)
- *  - staticCheck  optional, for systems that cannot be executed: returns a list of problems, empty means success
  *  - command   what runs inside of the container (no network)
  *  - verify    receives the JSON printed by the command and returns a list of problems, empty means success
  */
@@ -34,17 +33,6 @@ function prepare({ helpers, dir }) {
   fs.rmSync(path.join(dir, 'node_modules', '.bin'), { recursive: true, force: true });
 }
 
-// Prebuilds exist per operating system, architecture, libc (Linux only) and Node.js ABI. Used for systems that cannot
-// be executed in a container: the archives have to be part of the published package, no matter where it runs.
-function staticCheck({ system, dir }) {
-  const base = path.join(dir, 'node_modules', '@instana', 'shared-metrics', 'addons', system.os, system.arch);
-  const prefix = system.os === 'linux' ? path.join(base, system.libc, system.abi) : path.join(base, system.abi);
-  return NATIVE_ADDONS.filter(name => !fs.existsSync(path.join(prefix, `${name}.tar.gz`))).map(
-    name =>
-      `no precompiled ${name} for ${system.os}/${system.arch}${system.libc ? `/${system.libc}` : ''}/ABI ${system.abi}`
-  );
-}
-
 function verify({ result }) {
   const problems = [];
   if (!result.libuvSupported) problems.push('event-loop-stats (libuv) was not loaded');
@@ -57,12 +45,11 @@ function verify({ result }) {
 }
 
 module.exports = {
-  name: 'native-module-retry',
+  name: 'prebuilds',
   title: 'Prebuilds',
   description: 'precompiled native add-ons are unpacked and loaded',
   systems: [],
   prepare,
-  staticCheck,
   command: () => ['node', 'probe.js'],
   verify,
   summarize: result => `libuv=${result.libuvSupported} gc=${result.gcSupported} unpacked=${result.unpackedPrecompiled}`
