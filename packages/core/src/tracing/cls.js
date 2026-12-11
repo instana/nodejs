@@ -15,11 +15,10 @@ const { applyFilter } = require('../util/spanFilter');
 const baggageUtil = require('./baggage');
 const samplingUtil = require('./samplingUtil');
 const w3c = require('./w3c_trace_context');
+const { HTTP_SERVER_SPAN_NAME } = require('./spanNameMapper');
 
 /** @type {import('../core').GenericLogger} */
 let logger;
-
-const HTTP_SERVER_SPAN_NAME = 'node.http.server';
 
 const currentEntrySpanKey = 'com.instana.entry';
 const currentSpanKey = 'com.instana.span';
@@ -365,13 +364,15 @@ function startSpan(spanAttributes = {}) {
     // Suppress the trace: no span is transmitted, the trace ID is kept for propagation and downstream services
     // receive X-INSTANA-L: 0 and a traceparent header with the sampled flag unset.
     setTracingLevel('0');
-    const unsampledW3cTraceContext = w3c.createEmptyUnsampled(span.t, tracingUtil.generateRandomSpanId());
     if (w3cTraceContext) {
       // Keep foreign tracestate entries, but not the in key-value pair: there is no Instana span to point to.
-      unsampledW3cTraceContext.traceStateHead = w3cTraceContext.traceStateHead;
-      unsampledW3cTraceContext.traceStateTail = w3cTraceContext.traceStateTail;
+      w3cTraceContext.instanaTraceId = null;
+      w3cTraceContext.instanaParentId = null;
+      w3cTraceContext.disableSampling();
+    } else {
+      w3cTraceContext = w3c.createEmptyUnsampled(span.t, tracingUtil.generateRandomSpanId());
     }
-    ns.set(w3cTraceContextKey, unsampledW3cTraceContext);
+    ns.set(w3cTraceContextKey, w3cTraceContext);
     return setIgnoredSpan({
       spanName: span.n,
       kind: span.k,
