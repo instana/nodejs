@@ -11,6 +11,7 @@ const fs = require('fs');
 const os = require('os');
 const semver = require('semver');
 
+const supportedVersion = require('@_local/core').tracing.supportedVersion;
 const config = require('@_local/core/test/config');
 const { retry, runCommandSync } = require('@_local/core/test/test_util');
 const ProcessControls = require('@_local/collector/test/test_util/ProcessControls');
@@ -19,15 +20,12 @@ const { execSync } = require('child_process');
 
 const tmpFolder = path.join(os.tmpdir(), 'native-module-retry', process.pid.toString());
 
+// Prereleases are skipped because there are no precompiled add-ons for them yet.
+// The prebuilds are added once the official Node.js version has been released.
+const isPrerelease = Boolean(semver.prerelease(process.versions.node));
+const mochaSuiteFn = supportedVersion(process.versions.node) && !isPrerelease ? describe : describe.skip;
+
 module.exports = function () {
-  // This test runs only on stable, even-numbered Node.js versions >= 22 (tar 8 requires Node.js >= 22)
-  const majorVersion = parseInt(process.versions.node.split('.')[0], 10);
-  const isOddVersion = majorVersion % 2 !== 0;
-  const isPrerelease = Boolean(semver.prerelease(process.versions.node));
-  const isBelowNode22 = semver.lt(process.versions.node, '22.0.0');
-
-  const mochaSuiteFn = isOddVersion || isPrerelease || isBelowNode22 ? describe.skip : describe;
-
   mochaSuiteFn('retry loading native addons', function () {
     this.timeout(config.getTestTimeout() * 5);
 
