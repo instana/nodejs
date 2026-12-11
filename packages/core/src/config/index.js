@@ -1665,7 +1665,8 @@ function normalizeOtlpHeaders({ userConfig = {}, defaultConfig = {}, finalConfig
   util.log({
     configPath: 'config.tracing.otlp.headers',
     source,
-    value: value && Object.keys(value).map(headerName => `${headerName}=<redacted>`),
+    value,
+    sensitive: true,
     envVarName: 'OTEL_EXPORTER_OTLP_HEADERS'
   });
 }
@@ -1708,7 +1709,8 @@ exports.update = function update({ externalConfig = {}, source, target = current
       util.log({
         configPath: path,
         source,
-        value: configStore.isSensitive(path) ? '<redacted>' : incomingValue
+        value: incomingValue,
+        sensitive: configStore.isSensitive(path)
       });
     }
   });
