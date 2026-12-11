@@ -931,7 +931,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.24.6"
+        "v": "3.26.1"
       }
     ],
     "group": "databases"
