@@ -16,8 +16,9 @@ APP_PORT=9192 INSTANA_ENDPOINT_URL=... INSTANA_AGENT_KEY=... npm start
 
 ## Export via OTLP
 
-Instead of the Instana serverless acceptor, the spans can be sent to an OTLP endpoint. The agent key is sent as the
-`x-instana-key` header.
+By default, the spans are sent in the Instana format to the Instana serverless acceptor (`INSTANA_ENDPOINT_URL`).
+Alternatively, they can be exported in the OTLP format to an OTLP endpoint. The `start:otlp` script enables this via
+`INSTANA_TRACING_OTLP_ENABLED=true`. The agent key is sent as the `x-instana-key` header.
 
 ```sh
 MODE=local \

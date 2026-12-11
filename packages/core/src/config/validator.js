@@ -69,10 +69,9 @@ exports.urlValidator = function urlValidator(value) {
       return trimmed;
     }
   } catch (e) {
-    // handled below
+    // invalid URL
   }
 
-  logger?.debug(`Ignoring invalid URL "${value}". Expected an http:// or https:// URL.`);
   return undefined;
 };
 

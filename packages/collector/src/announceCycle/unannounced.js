@@ -253,13 +253,15 @@ function applyKafkaTracingConfiguration(agentResponse) {
  * @param {AgentAnnounceResponse} agentResponse
  */
 function applyOtlpExporterConfiguration(agentResponse) {
-  const otlpConfigFromAgent = agentResponse?.tracing?.otlp;
-  if (!otlpConfigFromAgent || typeof otlpConfigFromAgent !== 'object') return;
+  if (agentResponse.tracing && agentResponse.tracing.otlp) {
+    const otlpConfigFromAgent = /** @type {Record<string, any>} */ (agentResponse.tracing.otlp);
+    ensureNestedObjectExists(agentOpts.config, ['tracing', 'otlp']);
 
-  const value = coreConfig.normalizers.otlp.normalizeExternalConfig(otlpConfigFromAgent);
-
-  ensureNestedObjectExists(agentOpts.config, ['tracing', 'otlp']);
-  Object.assign(/** @type {Record<string, any>} */ (agentOpts.config.tracing?.otlp), value);
+    Object.assign(
+      /** @type {Record<string, any>} */ (agentOpts.config.tracing.otlp),
+      coreConfig.normalizers.otlp.normalizeExternalConfig(otlpConfigFromAgent)
+    );
+  }
 }
 
 /**

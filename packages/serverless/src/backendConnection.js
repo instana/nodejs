@@ -75,13 +75,9 @@ const getRequestId = () => {
 
 const requests = {};
 
-const missingEndpointHasBeenLogged = { traces: false, logs: false };
-
 exports.init = function init(opts) {
   options = Object.assign(defaults, opts);
   logger = options.config.logger;
-  missingEndpointHasBeenLogged.traces = false;
-  missingEndpointHasBeenLogged.logs = false;
 
   // TODO: refactor environment.js into serverless normalize config
   //       and move the following code into the new unit
@@ -158,14 +154,11 @@ function dropIfOtlpEndpointIsMissing(signal, target, cb) {
     return false;
   }
 
-  if (!missingEndpointHasBeenLogged[signal]) {
-    missingEndpointHasBeenLogged[signal] = true;
-    const specificEnvVar = `OTEL_EXPORTER_OTLP_${signal.toUpperCase()}_ENDPOINT`;
-    logger.warn(
-      `No OTLP endpoint is configured for ${signal}. Set ${specificEnvVar} or OTEL_EXPORTER_OTLP_ENDPOINT. ` +
-        `The ${signal} will not be reported.`
-    );
-  }
+  const specificEnvVar = `OTEL_EXPORTER_OTLP_${signal.toUpperCase()}_ENDPOINT`;
+  logger.debug(
+    `No OTLP endpoint is configured for ${signal}. Set ${specificEnvVar} or OTEL_EXPORTER_OTLP_ENDPOINT. ` +
+      `The ${signal} will not be reported.`
+  );
 
   cb();
   return true;

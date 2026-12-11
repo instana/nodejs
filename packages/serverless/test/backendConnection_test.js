@@ -475,7 +475,7 @@ describe('[UNIT] backend connector', () => {
         url: 'https://otlp.example.com:4318/prefix/v1/traces',
         headers: { 'x-api-key': 'k' }
       };
-      config.logger.warn = sinon.spy();
+      config.logger.debug = sinon.spy();
       backendConnector.init({ config });
     });
 
@@ -615,8 +615,8 @@ describe('[UNIT] backend connector', () => {
           expect(err).to.not.exist;
           expect(httpsRequestStub.called).to.be.false;
           expect(httpRequestStub.called).to.be.false;
-          expect(config.logger.warn.calledOnce).to.be.true;
-          expect(config.logger.warn.getCall(0).args[0]).to.include('OTEL_EXPORTER_OTLP_TRACES_ENDPOINT');
+          expect(config.logger.debug.calledOnce).to.be.true;
+          expect(config.logger.debug.getCall(0).args[0]).to.include('OTEL_EXPORTER_OTLP_TRACES_ENDPOINT');
           done();
         }
       });
@@ -638,21 +638,11 @@ describe('[UNIT] backend connector', () => {
           expect(err).to.not.exist;
           expect(httpsRequestStub.called).to.be.false;
           expect(httpRequestStub.called).to.be.false;
-          expect(config.logger.warn.calledOnce).to.be.true;
-          expect(config.logger.warn.getCall(0).args[0]).to.include('OTEL_EXPORTER_OTLP_LOGS_ENDPOINT');
+          expect(config.logger.debug.calledOnce).to.be.true;
+          expect(config.logger.debug.getCall(0).args[0]).to.include('OTEL_EXPORTER_OTLP_LOGS_ENDPOINT');
           done();
         }
       });
-    });
-
-    it('should log the missing endpoint message only once per signal', () => {
-      delete target.url;
-      backendConnector.sendLogs({ logs: payload, target, cb: () => {} });
-      backendConnector.sendLogs({ logs: payload, target, cb: () => {} });
-      backendConnector.sendSpans({ spans: payload, target, cb: () => {} });
-      backendConnector.sendSpans({ spans: payload, target, cb: () => {} });
-
-      expect(config.logger.warn.callCount).to.equal(2);
     });
 
     it('should still send traces if only the logs endpoint is missing', () => {

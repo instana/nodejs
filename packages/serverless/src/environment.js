@@ -30,13 +30,13 @@ exports.sendUnencrypted = process.env[exports.sendUnencryptedEnvVar] === 'true';
 
 const customZone = process.env[instanaZoneEnvVar] ? process.env[instanaZoneEnvVar] : undefined;
 
-exports.init = ({ logger: _logger } = {}) => {
-  logger = _logger;
+exports.init = config => {
+  logger = config.logger;
 };
 
 exports.validate = function validate({ validateInstanaAgentKey } = {}) {
   if (isOtlpEnabled()) {
-    validateOtlp();
+    _validateOtlp();
     return;
   }
 
@@ -52,18 +52,19 @@ function isOtlpEnabled() {
   return typeof value === 'string' && ['true', '1'].includes(value.toLowerCase());
 }
 
-function validateOtlp() {
+function _validateOtlp() {
   const hasEndpoint = otlpEndpointEnvVars.some(name => process.env[name] && process.env[name].trim() !== '');
 
   if (!hasEndpoint) {
     logger.warn(
-      'OTLP export is enabled but no endpoint is configured. Set OTEL_EXPORTER_OTLP_ENDPOINT, ' +
-        'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT or OTEL_EXPORTER_OTLP_LOGS_ENDPOINT. No data will be reported.'
+      'OTLP export is enabled but no endpoint is configured. Set OTEL_EXPORTER_OTLP_ENDPOINT to send traces and ' +
+        'logs, or set OTEL_EXPORTER_OTLP_TRACES_ENDPOINT / OTEL_EXPORTER_OTLP_LOGS_ENDPOINT for a single signal. ' +
+        'No data will be reported.'
     );
     return;
   }
 
-  logger.debug('Exporting via OTLP. Not validating INSTANA_ENDPOINT_URL and INSTANA_AGENT_KEY.');
+  logger.debug('Using the OTLP export format.');
   valid = true;
 }
 
