@@ -73,7 +73,6 @@ describe('[serverless-collector] exporting via OTLP', function () {
         expect(request.headers['x-instana-key']).to.equal(instanaAgentKey);
         expect(request.headers['content-type']).to.contain('application/json');
       });
-
     
       expect(await control.getSpans()).to.be.empty;
       expect(await control.getRawBundles()).to.be.empty;
