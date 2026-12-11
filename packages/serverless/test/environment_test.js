@@ -80,6 +80,16 @@ describe('environment util', () => {
     expect(environmentUtil.isValid()).to.be.false;
   });
 
+  it('is valid without INSTANA_ENDPOINT_URL and INSTANA_AGENT_KEY when exporting via OTLP', () => {
+    environmentUtil.validate({ otlpExport: true });
+    expect(environmentUtil.isValid()).to.be.true;
+  });
+
+  it('does not use the OTLP shortcut unless requested', () => {
+    environmentUtil.validate({ otlpExport: false });
+    expect(environmentUtil.isValid()).to.be.false;
+  });
+
   it('must reject non-TLS URLs', () => {
     validate('http://example.com:8443', 'dummy-key');
     expect(environmentUtil.isValid()).to.be.false;

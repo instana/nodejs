@@ -104,6 +104,72 @@ describe('config.validator', () => {
     });
   });
 
+  describe('urlValidator', () => {
+    it('should accept http and https urls', () => {
+      expect(validator.urlValidator('http://localhost:4318')).to.equal('http://localhost:4318');
+      expect(validator.urlValidator('https://otlp.example.com/prefix')).to.equal('https://otlp.example.com/prefix');
+    });
+
+    it('should trim whitespace', () => {
+      expect(validator.urlValidator('  http://localhost:4318 ')).to.equal('http://localhost:4318');
+    });
+
+    it('should reject urls without a scheme', () => {
+      expect(validator.urlValidator('localhost:4318')).to.be.undefined;
+      expect(validator.urlValidator('127.0.0.1:4318')).to.be.undefined;
+    });
+
+    it('should reject other protocols', () => {
+      expect(validator.urlValidator('ftp://example.com')).to.be.undefined;
+      expect(validator.urlValidator('grpc://example.com:4317')).to.be.undefined;
+    });
+
+    it('should reject empty and non-string values', () => {
+      expect(validator.urlValidator('')).to.be.undefined;
+      expect(validator.urlValidator('   ')).to.be.undefined;
+      expect(validator.urlValidator(null)).to.be.undefined;
+      expect(validator.urlValidator(undefined)).to.be.undefined;
+      expect(validator.urlValidator(4318)).to.be.undefined;
+      expect(validator.urlValidator({})).to.be.undefined;
+    });
+  });
+
+  describe('otlpHeadersValidator', () => {
+    it('should parse comma-separated key=value pairs', () => {
+      expect(validator.otlpHeadersValidator('api-key=secret,x-tenant=tenant1')).to.deep.equal({
+        'api-key': 'secret',
+        'x-tenant': 'tenant1'
+      });
+    });
+
+    it('should trim whitespace around keys and values', () => {
+      expect(validator.otlpHeadersValidator(' a = b , c=d ')).to.deep.equal({ a: 'b', c: 'd' });
+    });
+
+    it('should keep "=" characters inside of the value', () => {
+      expect(validator.otlpHeadersValidator('authorization=Basic dXNlcjpwYXNz==')).to.deep.equal({
+        authorization: 'Basic dXNlcjpwYXNz=='
+      });
+    });
+
+    it('should skip malformed pairs but keep the valid ones', () => {
+      expect(validator.otlpHeadersValidator('invalid,=novalue,a=b')).to.deep.equal({ a: 'b' });
+    });
+
+    it('should accept an object and drop non-string values', () => {
+      expect(validator.otlpHeadersValidator({ a: 'b', c: 1, d: null })).to.deep.equal({ a: 'b' });
+    });
+
+    it('should return undefined if nothing valid is left', () => {
+      expect(validator.otlpHeadersValidator('')).to.be.undefined;
+      expect(validator.otlpHeadersValidator('invalid')).to.be.undefined;
+      expect(validator.otlpHeadersValidator({})).to.be.undefined;
+      expect(validator.otlpHeadersValidator([])).to.be.undefined;
+      expect(validator.otlpHeadersValidator(null)).to.be.undefined;
+      expect(validator.otlpHeadersValidator(42)).to.be.undefined;
+    });
+  });
+
   describe('stringValidator', () => {
     it('should return string for valid string input', () => {
       expect(validator.stringValidator('hello')).to.equal('hello');

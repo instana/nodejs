@@ -113,7 +113,14 @@ let currentConfig;
  * @property {number} [port]
  * @property {string} [semConvVersion]
  * @property {string} [endpoint]
+ * @property {otlpSignalOptions} [traces]
+ * @property {otlpSignalOptions} [logs]
  * @property {Record<string, string>} [headers]
+ */
+
+/**
+ * @typedef {Object} otlpSignalOptions
+ * @property {string} [endpoint]
  */
 
 /**
@@ -1519,15 +1526,26 @@ function normalizePreloadOpentelemetry({ userConfig = {}, defaultConfig = {}, fi
  * @param {{ userConfig?: InstanaConfig|null, defaultConfig?: InstanaConfig, finalConfig?: InstanaConfig }} [options]
  */
 function normalizeOtlpExporter({ userConfig = {}, defaultConfig = {}, finalConfig = {} } = {}) {
-  // TODO: This needs to be extended for the rest of the otlp configurations
-  const userOtlp = userConfig.tracing?.otlp || {};
+  userConfig.tracing.otlp = userConfig.tracing.otlp || {};
 
-  finalConfig.tracing.otlp = Object.assign({}, defaultConfig.tracing?.otlp, finalConfig.tracing.otlp);
+  finalConfig.tracing.otlp = Object.assign({}, defaultConfig.tracing.otlp, finalConfig.tracing.otlp);
+
+  normalizeOtlpEnabled({ userConfig, defaultConfig, finalConfig });
+  normalizeOtlpEndpoint({ userConfig, defaultConfig, finalConfig });
+  normalizeOtlpTracesEndpoint({ userConfig, defaultConfig, finalConfig });
+  normalizeOtlpLogsEndpoint({ userConfig, defaultConfig, finalConfig });
+  normalizeOtlpHeaders({ userConfig, defaultConfig, finalConfig });
+}
+
+/**
+ * @param {{ userConfig?: InstanaConfig|null, defaultConfig?: InstanaConfig, finalConfig?: InstanaConfig }} [options]
+ */
+function normalizeOtlpEnabled({ userConfig = {}, defaultConfig = {}, finalConfig = {} } = {}) {
   const { value, source } = util.resolve(
     {
       envValue: 'INSTANA_TRACING_OTLP_ENABLED',
-      inCodeValue: userOtlp.enabled,
-      defaultValue: defaultConfig.tracing?.otlp?.enabled
+      inCodeValue: userConfig.tracing.otlp.enabled,
+      defaultValue: defaultConfig.tracing.otlp.enabled
     },
     [validators.booleanValidator]
   );
@@ -1539,6 +1557,106 @@ function normalizeOtlpExporter({ userConfig = {}, defaultConfig = {}, finalConfi
     source,
     value,
     envVarName: 'INSTANA_TRACING_OTLP_ENABLED'
+  });
+}
+
+/**
+ * @param {{ userConfig?: InstanaConfig|null, defaultConfig?: InstanaConfig, finalConfig?: InstanaConfig }} [options]
+ */
+function normalizeOtlpEndpoint({ userConfig = {}, defaultConfig = {}, finalConfig = {} } = {}) {
+  const { value, source } = util.resolve(
+    {
+      envValue: 'OTEL_EXPORTER_OTLP_ENDPOINT',
+      inCodeValue: userConfig.tracing.otlp.endpoint,
+      defaultValue: defaultConfig.tracing.otlp.endpoint
+    },
+    [validators.urlValidator]
+  );
+
+  configStore.set('config.tracing.otlp.endpoint', { source });
+  if (value !== undefined) {
+    finalConfig.tracing.otlp.endpoint = value;
+  }
+  util.log({
+    configPath: 'config.tracing.otlp.endpoint',
+    source,
+    value,
+    envVarName: 'OTEL_EXPORTER_OTLP_ENDPOINT'
+  });
+}
+
+/**
+ * @param {{ userConfig?: InstanaConfig|null, defaultConfig?: InstanaConfig, finalConfig?: InstanaConfig }} [options]
+ */
+function normalizeOtlpTracesEndpoint({ userConfig = {}, defaultConfig = {}, finalConfig = {} } = {}) {
+  const { value, source } = util.resolve(
+    {
+      envValue: 'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT',
+      inCodeValue: userConfig.tracing.otlp.traces?.endpoint,
+      defaultValue: defaultConfig.tracing.otlp.traces?.endpoint
+    },
+    [validators.urlValidator]
+  );
+
+  configStore.set('config.tracing.otlp.traces.endpoint', { source });
+  if (value !== undefined) {
+    finalConfig.tracing.otlp.traces = { endpoint: value };
+  }
+  util.log({
+    configPath: 'config.tracing.otlp.traces.endpoint',
+    source,
+    value,
+    envVarName: 'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT'
+  });
+}
+
+/**
+ * @param {{ userConfig?: InstanaConfig|null, defaultConfig?: InstanaConfig, finalConfig?: InstanaConfig }} [options]
+ */
+function normalizeOtlpLogsEndpoint({ userConfig = {}, defaultConfig = {}, finalConfig = {} } = {}) {
+  const { value, source } = util.resolve(
+    {
+      envValue: 'OTEL_EXPORTER_OTLP_LOGS_ENDPOINT',
+      inCodeValue: userConfig.tracing.otlp.logs?.endpoint,
+      defaultValue: defaultConfig.tracing.otlp.logs?.endpoint
+    },
+    [validators.urlValidator]
+  );
+
+  configStore.set('config.tracing.otlp.logs.endpoint', { source });
+  if (value !== undefined) {
+    finalConfig.tracing.otlp.logs = { endpoint: value };
+  }
+  util.log({
+    configPath: 'config.tracing.otlp.logs.endpoint',
+    source,
+    value,
+    envVarName: 'OTEL_EXPORTER_OTLP_LOGS_ENDPOINT'
+  });
+}
+
+/**
+ * @param {{ userConfig?: InstanaConfig|null, defaultConfig?: InstanaConfig, finalConfig?: InstanaConfig }} [options]
+ */
+function normalizeOtlpHeaders({ userConfig = {}, defaultConfig = {}, finalConfig = {} } = {}) {
+  const { value, source } = util.resolve(
+    {
+      envValue: 'OTEL_EXPORTER_OTLP_HEADERS',
+      inCodeValue: userConfig.tracing.otlp.headers,
+      defaultValue: defaultConfig.tracing.otlp.headers
+    },
+    [validators.otlpHeadersValidator]
+  );
+
+  configStore.set('config.tracing.otlp.headers', { source });
+  if (value !== undefined) {
+    finalConfig.tracing.otlp.headers = value;
+  }
+  util.log({
+    configPath: 'config.tracing.otlp.headers',
+    source,
+    value: value && Object.keys(value).map(headerName => `${headerName}=<redacted>`),
+    envVarName: 'OTEL_EXPORTER_OTLP_HEADERS'
   });
 }
 
@@ -1580,7 +1698,7 @@ exports.update = function update({ externalConfig = {}, source, target = current
       util.log({
         configPath: path,
         source,
-        value: incomingValue
+        value: path.startsWith('config.tracing.otlp.headers.') ? '<redacted>' : incomingValue
       });
     }
   });

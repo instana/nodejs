@@ -21,6 +21,7 @@ describe('unannounced state', () => {
   let unannouncedState;
 
   let agentOptsStub;
+  let loggerStub;
   let agentConnectionStub;
   let tracingStub;
   let secretsStub;
@@ -43,11 +44,19 @@ describe('unannounced state', () => {
         '../agentConnection': agentConnectionStub
       });
 
-      unannouncedState.init({ logger: testUtils.createFakeLogger() }, pidStoreStub);
+      loggerStub = {
+        debug: sinon.spy(),
+        info: sinon.spy(),
+        warn: sinon.spy(),
+        error: sinon.spy(),
+        trace: sinon.spy()
+      };
+      unannouncedState.init({ logger: loggerStub }, pidStoreStub);
       coreConfig.validators.init(testUtils.createFakeLogger());
     });
 
     afterEach(() => {
+      Object.keys(loggerStub).forEach(level => loggerStub[level].resetHistory());
       agentConnectionStub.announceNodeCollector.reset();
       tracingStub.activate.reset();
       agentOptsStub.agentUuid = undefined;
@@ -1655,7 +1664,7 @@ describe('unannounced state', () => {
         });
       });
 
-      it('should apply non-boolean enabled values as provided by the agent', done => {
+      it('should convert enabled with the same validator as env vars and in-code config', done => {
         prepareAnnounceResponse({
           tracing: {
             otlp: {
@@ -1668,10 +1677,150 @@ describe('unannounced state', () => {
             expect(agentOptsStub.config).to.deep.equal({
               tracing: {
                 otlp: {
-                  enabled: 'true'
+                  enabled: true
                 }
               }
             });
+            done();
+          }
+        });
+      });
+
+      it('should ignore an invalid enabled value and keep the existing value', done => {
+        agentOptsStub.config = { tracing: { otlp: { enabled: true, port: 4318 } } };
+
+        prepareAnnounceResponse({
+          tracing: {
+            otlp: {
+              enabled: 'maybe'
+            }
+          }
+        });
+        unannouncedState.enter({
+          transitionTo: () => {
+            expect(agentOptsStub.config).to.deep.equal({ tracing: { otlp: { enabled: true, port: 4318 } } });
+            done();
+          }
+        });
+      });
+
+      it('should apply endpoint, traces/logs endpoints and headers', done => {
+        prepareAnnounceResponse({
+          tracing: {
+            otlp: {
+              enabled: true,
+              endpoint: 'http://otel-collector:4318',
+              headers: { 'api-key': 'secret123', 'x-tenant-id': 'tenant1' },
+              traces: { endpoint: 'http://instana-agent:4318/v1/traces' },
+              logs: { endpoint: 'http://instana-agent:4318/v1/logs' }
+            }
+          }
+        });
+        unannouncedState.enter({
+          transitionTo: () => {
+            expect(agentOptsStub.config).to.deep.equal({
+              tracing: {
+                otlp: {
+                  enabled: true,
+                  endpoint: 'http://otel-collector:4318',
+                  headers: { 'api-key': 'secret123', 'x-tenant-id': 'tenant1' },
+                  traces: { endpoint: 'http://instana-agent:4318/v1/traces' },
+                  logs: { endpoint: 'http://instana-agent:4318/v1/logs' }
+                }
+              }
+            });
+            done();
+          }
+        });
+      });
+
+      it('should accept headers in the OTEL_EXPORTER_OTLP_HEADERS format', done => {
+        prepareAnnounceResponse({
+          tracing: {
+            otlp: {
+              headers: 'api-key=secret123,x-tenant-id=tenant1'
+            }
+          }
+        });
+        unannouncedState.enter({
+          transitionTo: () => {
+            expect(agentOptsStub.config.tracing.otlp.headers).to.deep.equal({
+              'api-key': 'secret123',
+              'x-tenant-id': 'tenant1'
+            });
+            done();
+          }
+        });
+      });
+
+      it('should ignore invalid endpoints and headers, and warn without logging the values', done => {
+        prepareAnnounceResponse({
+          tracing: {
+            otlp: {
+              enabled: true,
+              endpoint: 'otel-collector:4318',
+              headers: 'invalid',
+              traces: { endpoint: 'ftp://secret-host/v1/traces' },
+              logs: { endpoint: 'http://instana-agent:4318/v1/logs' }
+            }
+          }
+        });
+        unannouncedState.enter({
+          transitionTo: () => {
+            expect(agentOptsStub.config).to.deep.equal({
+              tracing: {
+                otlp: {
+                  enabled: true,
+                  logs: { endpoint: 'http://instana-agent:4318/v1/logs' }
+                }
+              }
+            });
+
+            const warnings = loggerStub.warn.getCalls().map(call => call.args.join(' '));
+            expect(warnings).to.include(
+              'Ignoring invalid value for tracing.otlp.endpoint from the Instana host agent.'
+            );
+            expect(warnings).to.include('Ignoring invalid value for tracing.otlp.headers from the Instana host agent.');
+            expect(warnings).to.include(
+              'Ignoring invalid value for tracing.otlp.traces.endpoint from the Instana host agent.'
+            );
+            expect(warnings.join('\n')).to.not.include('secret-host');
+            done();
+          }
+        });
+      });
+
+      it('should not log header values', done => {
+        prepareAnnounceResponse({
+          tracing: {
+            otlp: {
+              headers: { 'x-instana-key': 'super-secret-key' }
+            }
+          }
+        });
+        unannouncedState.enter({
+          transitionTo: () => {
+            const logged = Object.keys(loggerStub).flatMap(level =>
+              loggerStub[level].getCalls().map(call => call.args.join(' '))
+            );
+            expect(logged.join('\n')).to.not.include('super-secret-key');
+            done();
+          }
+        });
+      });
+
+      it('should create the nested traces/logs objects only if they are valid', done => {
+        prepareAnnounceResponse({
+          tracing: {
+            otlp: {
+              traces: { endpoint: 'not a url' },
+              logs: {}
+            }
+          }
+        });
+        unannouncedState.enter({
+          transitionTo: () => {
+            expect(agentOptsStub.config).to.deep.equal({ tracing: { otlp: {} } });
             done();
           }
         });

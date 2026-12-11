@@ -44,8 +44,7 @@ if (esm.hasEsmLoaderFile()) {
   );
   return;
 }
-
-const { util: coreUtil } = require('@instana/core');
+const { util: coreUtil, coreConfig } = require('@instana/core');
 const { environment: environmentUtil, consoleLogger: serverlessLogger } = require('@instana/serverless');
 
 // TODO: we currently call "log.init()" twice. Once here
@@ -56,7 +55,19 @@ environmentUtil.init({ logger });
 const isExcludedFromInstrumentation = coreUtil.excludedFromInstrumentation && coreUtil.excludedFromInstrumentation();
 
 if (!isExcludedFromInstrumentation) {
-  environmentUtil.validate();
+  coreConfig.init(logger);
+  const { otlp } = coreConfig.normalize().tracing;
+
+  const hasOtlpEndpoint = !!(otlp.endpoint || otlp.traces?.endpoint || otlp.logs?.endpoint);
+
+  if (otlp.enabled && !hasOtlpEndpoint) {
+    logger.warn(
+      'OTLP export is enabled but no endpoint is configured. Set OTEL_EXPORTER_OTLP_ENDPOINT, ' +
+        'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT or OTEL_EXPORTER_OTLP_LOGS_ENDPOINT. No data will be reported.'
+    );
+  } else {
+    environmentUtil.validate({ otlpExport: otlp.enabled });
+  }
 }
 
 if (!isExcludedFromInstrumentation && environmentUtil.isValid()) {

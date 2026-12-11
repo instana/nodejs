@@ -28,7 +28,13 @@ exports.init = config => {
   logger = config.logger;
 };
 
-exports.validate = function validate({ validateInstanaAgentKey } = {}) {
+exports.validate = function validate({ validateInstanaAgentKey, otlpExport } = {}) {
+  if (otlpExport) {
+    logger.debug('Exporting via OTLP. Not validating INSTANA_ENDPOINT_URL and INSTANA_AGENT_KEY.');
+    valid = true;
+    return;
+  }
+
   _validate(process.env[instanaEndpointUrlEnvVar], process.env[instanaAgentKeyEnvVar], validateInstanaAgentKey);
 };
 
