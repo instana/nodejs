@@ -27,7 +27,7 @@
     "core": false,
     "versions": [
       {
-        "v": "5.5.2",
+        "v": "5.5.4",
         "overrides": {
           "body-parser": "2.4.0",
           "@graphql-tools/utils": "12.0.2",
@@ -80,7 +80,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1177.0"
+        "v": "3.1185.0"
       }
     ],
     "group": "cloud"
@@ -97,7 +97,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1177.0"
+        "v": "3.1185.0"
       }
     ],
     "group": "cloud"
@@ -114,7 +114,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1177.0"
+        "v": "3.1185.0"
       }
     ]
   },
@@ -130,7 +130,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1177.0"
+        "v": "3.1185.0"
       }
     ],
     "group": "cloud"
@@ -147,7 +147,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1177.0"
+        "v": "3.1185.0"
       }
     ],
     "group": "cloud"
@@ -164,7 +164,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1177.0"
+        "v": "3.1185.0"
       }
     ],
     "group": "cloud"
@@ -181,7 +181,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1177.0"
+        "v": "3.1185.0"
       }
     ],
     "group": "cloud"
@@ -198,7 +198,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1177.0"
+        "v": "3.1185.0"
       }
     ]
   },
@@ -214,7 +214,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1177.0"
+        "v": "3.1185.0"
       }
     ]
   },
@@ -265,8 +265,8 @@
         "overrides": {
           "@opentelemetry/core": "^2.8.0",
           "@grpc/grpc-js": "^1.14.5",
-          "minimatch": "^11.0.1",
-          "glob": "^14.0.2"
+          "minimatch": "^11.0.8",
+          "glob": "^14.0.6"
         }
       }
     ],
@@ -346,7 +346,7 @@
     "core": false,
     "versions": [
       {
-        "v": "21.4.13"
+        "v": "21.4.14"
       }
     ],
     "group": "frameworks"
@@ -388,7 +388,7 @@
     "group": "messaging",
     "versions": [
       {
-        "v": "2.4.1"
+        "v": "2.4.3"
       },
       {
         "v": "0.10.9"
@@ -683,7 +683,7 @@
     "core": false,
     "versions": [
       {
-        "v": "6.1.0",
+        "v": "6.1.1",
         "node": ">=20"
       },
       {
@@ -707,7 +707,7 @@
       {
         "v": "5.0.0",
         "overrides": {
-          "minimatch": "^11.0.1",
+          "minimatch": "^11.0.8",
           "uuid": "^11.1.1"
         }
       }
@@ -835,10 +835,10 @@
     "core": false,
     "versions": [
       {
-        "v": "7.9.1"
+        "v": "7.10.0"
       },
       {
-        "v": "6.21.0"
+        "v": "6.22.0"
       },
       {
         "v": "4.17.2",
@@ -861,11 +861,11 @@
     "core": false,
     "versions": [
       {
-        "v": "9.13.1",
+        "v": "9.13.2",
         "node": ">=20.19"
       },
       {
-        "v": "6.13.12",
+        "v": "6.13.14",
         "overrides": {
           "ip-address": "^10.7.1"
         }
@@ -885,7 +885,7 @@
     "core": false,
     "versions": [
       {
-        "v": "12.8.1",
+        "v": "12.8.4",
         "overrides": {
           "@azure/msal-node": "7.1.0",
           "tedious": "19.2.2"
@@ -931,7 +931,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.24.6"
+        "v": "3.26.1"
       }
     ],
     "group": "databases"
@@ -1146,7 +1146,11 @@
     "group": "messaging",
     "versions": [
       {
-        "v": "4.8.4"
+        "v": "4.8.4",
+        "overrides": {
+          "engine.io": "^6.6.13",
+          "ws": "^8.23.2"
+        }
       }
     ]
   },
@@ -1203,7 +1207,7 @@
     "core": false,
     "versions": [
       {
-        "v": "20.4.3",
+        "v": "20.4.4",
         "node": ">=22",
         "overrides": {
           "@azure/msal-node": "7.1.0"
@@ -1305,6 +1309,7 @@
         "node": ">=20.19.0 <23 || >=24",
         "skipValidation": true,
         "overrides": {
+          "cross-spawn": "^7.1.2",
           "deepmerge-ts": "^8.0.0",
           "effect": "3.22.1"
         }
@@ -1337,15 +1342,15 @@
     "core": false,
     "versions": [
       {
-        "v": "1.1.3",
+        "v": "1.1.4",
         "node": ">=20"
       },
       {
         "v": "0.3.31",
         "overrides": {
           "brace-expansion": "^2.1.7",
-          "glob": "^14.0.2",
-          "minimatch": "^11.0.1"
+          "glob": "^14.0.6",
+          "minimatch": "^11.0.8"
         }
       }
     ],
@@ -1367,7 +1372,7 @@
         "overrides": {
           "moment": "^2.31.0",
           "brace-expansion": "^1.1.20",
-          "minimatch": "^11.0.1"
+          "minimatch": "^11.0.8"
         }
       }
     ],
@@ -1420,8 +1425,8 @@
       {
         "v": "6.6.0",
         "overrides": {
-          "glob": "^14.0.2",
-          "minimatch": "^11.0.1",
+          "glob": "^14.0.6",
+          "minimatch": "^11.0.8",
           "qs": "^6.16.0",
           "ts-deepmerge": "^8.0.0"
         }
@@ -1474,7 +1479,7 @@
     "core": false,
     "versions": [
       {
-        "v": "26.0.0"
+        "v": "26.1.0"
       }
     ],
     "group": "databases"
@@ -1492,7 +1497,7 @@
     "group": "messaging",
     "versions": [
       {
-        "v": "1.11.0",
+        "v": "1.11.1",
         "node": "<25"
       }
     ]
@@ -1510,7 +1515,7 @@
     "group": "messaging",
     "versions": [
       {
-        "v": "2.19.0",
+        "v": "2.20.0",
         "esmOnly": true,
         "node": ">=22"
       }

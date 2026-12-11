@@ -37,7 +37,7 @@
     "dayjs": "^1.11.13",
     "dotenv": "^16.4.5",
     "compression": "^1.8.2",
-    "terser": "^5.40.0",
+    "terser": "^5.51.4",
     "jest-worker": "^29.7.0",
     "html-webpack-plugin": "^5.6.3"
   },
@@ -52,6 +52,10 @@
     "launch-editor": "^2.14.2",
     "follow-redirects": "^1.16.1",
     "body-parser": "^1.20.9",
-    "shell-quote": "^1.11.0"
+    "shell-quote": "^1.11.0",
+    "cross-spawn": "^7.1.2",
+    "http-proxy-middleware": "^2.0.12",
+    "websocket-driver": "0.8.3",
+    "ws": "^8.23.2"
   }
 }
