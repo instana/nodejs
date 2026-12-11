@@ -17,7 +17,6 @@ if (isNodeJsTooOld()) {
 }
 
 const { environment: environmentUtil, consoleLogger: serverlessLogger } = require('@instana/serverless');
-const { coreConfig } = require('@instana/core');
 const ssm = require('./ssm');
 const path = require('path');
 // eslint-disable-next-line no-console
@@ -26,8 +25,7 @@ console.log('@instana/aws-lambda module version:', require(path.join(__dirname, 
 // TODO: we currently call "log.init()" twice. Once here
 //       and once in the wrapper.js. Please merge.
 const logger = serverlessLogger.init();
-coreConfig.init(logger);
-environmentUtil.init({ logger, config: coreConfig.normalize() });
+environmentUtil.init({ logger });
 
 environmentUtil.validate({
   validateInstanaAgentKey: ssm.validate

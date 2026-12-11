@@ -16,7 +16,11 @@ describe('environment util', () => {
     'INSTANA_ENDPOINT_URL',
     'INSTANA_AGENT_KEY',
     'INSTANA_ZONE',
-    'INSTANA_TAGS'
+    'INSTANA_TAGS',
+    'INSTANA_TRACING_OTLP_ENABLED',
+    'OTEL_EXPORTER_OTLP_ENDPOINT',
+    'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT',
+    'OTEL_EXPORTER_OTLP_LOGS_ENDPOINT'
   ];
 
   before(() => {
@@ -81,28 +85,30 @@ describe('environment util', () => {
   });
 
   describe('OTLP', () => {
-    function init(otlp) {
-      environmentUtil.init({ logger: testUtil.createFakeLogger(), config: otlp && { tracing: { otlp } } });
-    }
-
-    afterEach(() => {
-      init(undefined);
+    it('is valid without INSTANA_ENDPOINT_URL and INSTANA_AGENT_KEY with an endpoint', () => {
+      process.env.INSTANA_TRACING_OTLP_ENABLED = 'true';
+      process.env.OTEL_EXPORTER_OTLP_ENDPOINT = 'http://otel-collector:4318';
+      environmentUtil.validate();
+      expect(environmentUtil.isValid()).to.be.true;
     });
 
-    it('is valid without INSTANA_ENDPOINT_URL and INSTANA_AGENT_KEY with an endpoint', () => {
-      init({ enabled: true, endpoint: 'http://otel-collector:4318' });
+    it('accepts "1" as enabled value', () => {
+      process.env.INSTANA_TRACING_OTLP_ENABLED = '1';
+      process.env.OTEL_EXPORTER_OTLP_ENDPOINT = 'http://otel-collector:4318';
       environmentUtil.validate();
       expect(environmentUtil.isValid()).to.be.true;
     });
 
     it('is valid with only a traces endpoint', () => {
-      init({ enabled: true, traces: { endpoint: 'http://a:4318/v1/traces' } });
+      process.env.INSTANA_TRACING_OTLP_ENABLED = 'true';
+      process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = 'http://a:4318/v1/traces';
       environmentUtil.validate();
       expect(environmentUtil.isValid()).to.be.true;
     });
 
     it('is valid with only a logs endpoint', () => {
-      init({ enabled: true, logs: { endpoint: 'http://a:4318/v1/logs' } });
+      process.env.INSTANA_TRACING_OTLP_ENABLED = 'true';
+      process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT = 'http://a:4318/v1/logs';
       environmentUtil.validate();
       expect(environmentUtil.isValid()).to.be.true;
     });
@@ -110,13 +116,14 @@ describe('environment util', () => {
     it('is not valid without any endpoint, and does not fall back to INSTANA_ENDPOINT_URL', () => {
       process.env.INSTANA_ENDPOINT_URL = 'https://example.com:8443';
       process.env.INSTANA_AGENT_KEY = 'dummy-key';
-      init({ enabled: true });
+      process.env.INSTANA_TRACING_OTLP_ENABLED = 'true';
       environmentUtil.validate();
       expect(environmentUtil.isValid()).to.be.false;
     });
 
     it('does not call the alternative agent key validator', () => {
-      init({ enabled: true, endpoint: 'http://a:4318' });
+      process.env.INSTANA_TRACING_OTLP_ENABLED = 'true';
+      process.env.OTEL_EXPORTER_OTLP_ENDPOINT = 'http://a:4318';
       let called = false;
       environmentUtil.validate({
         validateInstanaAgentKey: () => {
@@ -129,7 +136,8 @@ describe('environment util', () => {
     });
 
     it('does not use the OTLP shortcut if OTLP is not enabled', () => {
-      init({ enabled: false, endpoint: 'http://a:4318' });
+      process.env.INSTANA_TRACING_OTLP_ENABLED = 'false';
+      process.env.OTEL_EXPORTER_OTLP_ENDPOINT = 'http://a:4318';
       environmentUtil.validate();
       expect(environmentUtil.isValid()).to.be.false;
     });
