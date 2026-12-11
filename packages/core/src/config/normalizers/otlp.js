@@ -7,8 +7,6 @@
 const validators = require('../validator');
 
 /**
- * Validates the OTLP config of an external source (e.g. the agent). Invalid values are dropped.
- *
  * @param {Record<string, any>} [otlpConfig]
  * @returns {import('../index').otlpExporterOptions}
  */

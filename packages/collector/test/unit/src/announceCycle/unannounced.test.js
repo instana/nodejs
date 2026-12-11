@@ -1655,7 +1655,7 @@ describe('unannounced state', () => {
         });
       });
 
-      it('should convert enabled with the same validator as env vars and in-code config', done => {
+      it('should apply non-boolean enabled values as provided by the agent', done => {
         prepareAnnounceResponse({
           tracing: {
             otlp: {
@@ -1668,7 +1668,7 @@ describe('unannounced state', () => {
             expect(agentOptsStub.config).to.deep.equal({
               tracing: {
                 otlp: {
-                  enabled: true
+                  enabled: 'true'
                 }
               }
             });
