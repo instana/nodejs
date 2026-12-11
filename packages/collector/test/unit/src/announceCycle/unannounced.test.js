@@ -21,7 +21,6 @@ describe('unannounced state', () => {
   let unannouncedState;
 
   let agentOptsStub;
-  let loggerStub;
   let agentConnectionStub;
   let tracingStub;
   let secretsStub;
@@ -44,19 +43,11 @@ describe('unannounced state', () => {
         '../agentConnection': agentConnectionStub
       });
 
-      loggerStub = {
-        debug: sinon.spy(),
-        info: sinon.spy(),
-        warn: sinon.spy(),
-        error: sinon.spy(),
-        trace: sinon.spy()
-      };
-      unannouncedState.init({ logger: loggerStub }, pidStoreStub);
+      unannouncedState.init({ logger: testUtils.createFakeLogger() }, pidStoreStub);
       coreConfig.validators.init(testUtils.createFakeLogger());
     });
 
     afterEach(() => {
-      Object.keys(loggerStub).forEach(level => loggerStub[level].resetHistory());
       agentConnectionStub.announceNodeCollector.reset();
       tracingStub.activate.reset();
       agentOptsStub.agentUuid = undefined;
@@ -1753,7 +1744,7 @@ describe('unannounced state', () => {
         });
       });
 
-      it('should ignore invalid endpoints and headers, and warn without logging the values', done => {
+      it('should ignore invalid endpoints and headers', done => {
         prepareAnnounceResponse({
           tracing: {
             otlp: {
@@ -1776,34 +1767,6 @@ describe('unannounced state', () => {
               }
             });
 
-            const warnings = loggerStub.warn.getCalls().map(call => call.args.join(' '));
-            expect(warnings).to.include(
-              'Ignoring invalid value for tracing.otlp.endpoint from the Instana host agent.'
-            );
-            expect(warnings).to.include('Ignoring invalid value for tracing.otlp.headers from the Instana host agent.');
-            expect(warnings).to.include(
-              'Ignoring invalid value for tracing.otlp.traces.endpoint from the Instana host agent.'
-            );
-            expect(warnings.join('\n')).to.not.include('secret-host');
-            done();
-          }
-        });
-      });
-
-      it('should not log header values', done => {
-        prepareAnnounceResponse({
-          tracing: {
-            otlp: {
-              headers: { 'x-instana-key': 'super-secret-key' }
-            }
-          }
-        });
-        unannouncedState.enter({
-          transitionTo: () => {
-            const logged = Object.keys(loggerStub).flatMap(level =>
-              loggerStub[level].getCalls().map(call => call.args.join(' '))
-            );
-            expect(logged.join('\n')).to.not.include('super-secret-key');
             done();
           }
         });

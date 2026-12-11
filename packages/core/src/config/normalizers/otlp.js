@@ -7,58 +7,36 @@
 const validators = require('../validator');
 
 /**
- * Validates the OTLP config of an external source (e.g. the agent). Invalid values are dropped and reported by name
- * in `invalidKeys`.
+ * Validates the OTLP config of an external source (e.g. the agent). Invalid values are dropped.
  *
  * @param {Record<string, any>} [otlpConfig]
- * @returns {{ value: import('../index').otlpExporterOptions, invalidKeys: string[] }}
+ * @returns {import('../index').otlpExporterOptions}
  */
 exports.normalizeExternalConfig = function normalizeExternalConfig(otlpConfig) {
   /** @type {import('../index').otlpExporterOptions} */
   const value = {};
-  /** @type {string[]} */
-  const invalidKeys = [];
 
   if (!otlpConfig || typeof otlpConfig !== 'object' || Array.isArray(otlpConfig)) {
-    return { value, invalidKeys };
+    return value;
   }
 
-  /**
-   * @param {string} configPath
-   * @param {*} rawValue
-   * @param {(value: any) => any} validator
-   * @returns {*} the validated value or undefined
-   */
-  const validate = (configPath, rawValue, validator) => {
-    if (rawValue == null) return undefined;
-
-    const validated = validator(rawValue);
-    if (validated === undefined) {
-      invalidKeys.push(configPath);
-    }
-    return validated;
-  };
-
-  const enabled = validate('enabled', otlpConfig.enabled, validators.booleanValidator);
+  const enabled = validators.booleanValidator(otlpConfig.enabled);
   if (enabled !== undefined) value.enabled = enabled;
 
-  const port = validate('port', otlpConfig.port, validators.numberValidator);
+  const port = validators.numberValidator(otlpConfig.port);
   if (port !== undefined) value.port = port;
 
-  const semConvVersion = validate('semConvVersion', otlpConfig.semConvVersion, validators.stringValidator);
-  if (semConvVersion !== undefined) value.semConvVersion = semConvVersion;
-
-  const endpoint = validate('endpoint', otlpConfig.endpoint, validators.urlValidator);
+  const endpoint = validators.urlValidator(otlpConfig.endpoint);
   if (endpoint !== undefined) value.endpoint = endpoint;
 
-  const headers = validate('headers', otlpConfig.headers, validators.otlpHeadersValidator);
+  const headers = validators.otlpHeadersValidator(otlpConfig.headers);
   if (headers !== undefined) value.headers = headers;
 
-  const tracesEndpoint = validate('traces.endpoint', otlpConfig.traces?.endpoint, validators.urlValidator);
+  const tracesEndpoint = validators.urlValidator(otlpConfig.traces?.endpoint);
   if (tracesEndpoint !== undefined) value.traces = { endpoint: tracesEndpoint };
 
-  const logsEndpoint = validate('logs.endpoint', otlpConfig.logs?.endpoint, validators.urlValidator);
+  const logsEndpoint = validators.urlValidator(otlpConfig.logs?.endpoint);
   if (logsEndpoint !== undefined) value.logs = { endpoint: logsEndpoint };
 
-  return { value, invalidKeys };
+  return value;
 };

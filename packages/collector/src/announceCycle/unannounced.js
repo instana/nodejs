@@ -91,7 +91,6 @@ const maxRetryDelay = 60 * 1000; // one minute
  * @typedef {Object} OtlpConfig
  * @property {boolean} [enabled]
  * @property {number} [port]
- * @property {string} [semConvVersion]
  * @property {string} [endpoint]
  * @property {OtlpSignalConfig} [traces]
  * @property {OtlpSignalConfig} [logs]
@@ -257,11 +256,7 @@ function applyOtlpExporterConfiguration(agentResponse) {
   const otlpConfigFromAgent = agentResponse?.tracing?.otlp;
   if (!otlpConfigFromAgent || typeof otlpConfigFromAgent !== 'object') return;
 
-  const { value, invalidKeys } = coreConfig.normalizers.otlp.normalizeExternalConfig(otlpConfigFromAgent);
-
-  invalidKeys.forEach(key => {
-    logger.warn(`Ignoring invalid value for tracing.otlp.${key} from the Instana host agent.`);
-  });
+  const value = coreConfig.normalizers.otlp.normalizeExternalConfig(otlpConfigFromAgent);
 
   ensureNestedObjectExists(agentOpts.config, ['tracing', 'otlp']);
   Object.assign(/** @type {Record<string, any>} */ (agentOpts.config.tracing?.otlp), value);

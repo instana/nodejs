@@ -54,7 +54,6 @@ exports.stringValidator = function stringValidator(value) {
 };
 
 /**
- * Validates an HTTP(S) URL, e.g. an OTLP endpoint.
  * @param {any} value
  * @returns {string|undefined}
  */
@@ -78,7 +77,6 @@ exports.urlValidator = function urlValidator(value) {
 };
 
 /**
- * Accepts the OTEL_EXPORTER_OTLP_HEADERS format (comma-separated key=value pairs) or a plain object.
  * @param {any} value
  * @returns {Record<string, string>|undefined}
  */

@@ -10,6 +10,7 @@ const instanaAgentKeyEnvVar = 'INSTANA_AGENT_KEY';
 const instanaZoneEnvVar = 'INSTANA_ZONE';
 
 let logger;
+let otlp;
 let valid = false;
 let backendHost = null;
 let backendPort = null;
@@ -24,19 +25,34 @@ exports.sendUnencrypted = process.env[exports.sendUnencryptedEnvVar] === 'true';
 
 const customZone = process.env[instanaZoneEnvVar] ? process.env[instanaZoneEnvVar] : undefined;
 
-exports.init = config => {
-  logger = config.logger;
+exports.init = ({ logger: _logger, config } = {}) => {
+  logger = _logger;
+  otlp = config?.tracing?.otlp;
 };
 
-exports.validate = function validate({ validateInstanaAgentKey, otlpExport } = {}) {
-  if (otlpExport) {
-    logger.debug('Exporting via OTLP. Not validating INSTANA_ENDPOINT_URL and INSTANA_AGENT_KEY.');
-    valid = true;
+exports.validate = function validate({ validateInstanaAgentKey } = {}) {
+  if (otlp?.enabled) {
+    validateOtlp();
     return;
   }
 
   _validate(process.env[instanaEndpointUrlEnvVar], process.env[instanaAgentKeyEnvVar], validateInstanaAgentKey);
 };
+
+function validateOtlp() {
+  const hasEndpoint = !!(otlp.endpoint || otlp.traces?.endpoint || otlp.logs?.endpoint);
+
+  if (!hasEndpoint) {
+    logger.warn(
+      'OTLP export is enabled but no endpoint is configured. Set OTEL_EXPORTER_OTLP_ENDPOINT, ' +
+        'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT or OTEL_EXPORTER_OTLP_LOGS_ENDPOINT. No data will be reported.'
+    );
+    return;
+  }
+
+  logger.debug('Exporting via OTLP. Not validating INSTANA_ENDPOINT_URL and INSTANA_AGENT_KEY.');
+  valid = true;
+}
 
 // exposed for testing
 exports._reset = function _reset() {

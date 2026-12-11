@@ -80,14 +80,59 @@ describe('environment util', () => {
     expect(environmentUtil.isValid()).to.be.false;
   });
 
-  it('is valid without INSTANA_ENDPOINT_URL and INSTANA_AGENT_KEY when exporting via OTLP', () => {
-    environmentUtil.validate({ otlpExport: true });
-    expect(environmentUtil.isValid()).to.be.true;
-  });
+  describe('OTLP', () => {
+    function init(otlp) {
+      environmentUtil.init({ logger: testUtil.createFakeLogger(), config: otlp && { tracing: { otlp } } });
+    }
 
-  it('does not use the OTLP shortcut unless requested', () => {
-    environmentUtil.validate({ otlpExport: false });
-    expect(environmentUtil.isValid()).to.be.false;
+    afterEach(() => {
+      init(undefined);
+    });
+
+    it('is valid without INSTANA_ENDPOINT_URL and INSTANA_AGENT_KEY with an endpoint', () => {
+      init({ enabled: true, endpoint: 'http://otel-collector:4318' });
+      environmentUtil.validate();
+      expect(environmentUtil.isValid()).to.be.true;
+    });
+
+    it('is valid with only a traces endpoint', () => {
+      init({ enabled: true, traces: { endpoint: 'http://a:4318/v1/traces' } });
+      environmentUtil.validate();
+      expect(environmentUtil.isValid()).to.be.true;
+    });
+
+    it('is valid with only a logs endpoint', () => {
+      init({ enabled: true, logs: { endpoint: 'http://a:4318/v1/logs' } });
+      environmentUtil.validate();
+      expect(environmentUtil.isValid()).to.be.true;
+    });
+
+    it('is not valid without any endpoint, and does not fall back to INSTANA_ENDPOINT_URL', () => {
+      process.env.INSTANA_ENDPOINT_URL = 'https://example.com:8443';
+      process.env.INSTANA_AGENT_KEY = 'dummy-key';
+      init({ enabled: true });
+      environmentUtil.validate();
+      expect(environmentUtil.isValid()).to.be.false;
+    });
+
+    it('does not call the alternative agent key validator', () => {
+      init({ enabled: true, endpoint: 'http://a:4318' });
+      let called = false;
+      environmentUtil.validate({
+        validateInstanaAgentKey: () => {
+          called = true;
+          return false;
+        }
+      });
+      expect(called).to.be.false;
+      expect(environmentUtil.isValid()).to.be.true;
+    });
+
+    it('does not use the OTLP shortcut if OTLP is not enabled', () => {
+      init({ enabled: false, endpoint: 'http://a:4318' });
+      environmentUtil.validate();
+      expect(environmentUtil.isValid()).to.be.false;
+    });
   });
 
   it('must reject non-TLS URLs', () => {
