@@ -181,7 +181,7 @@ function init(userConfig = {}) {
   instanaNodeJsCore.init(config, agentConnection, pidStore);
 
   if (isMainThread) {
-    uncaught.init(config, agentConnection, pidStore);
+    uncaught.init(config, pidStore);
     metrics.init(config, pidStore);
   }
 

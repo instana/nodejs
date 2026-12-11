@@ -19,7 +19,6 @@ let logger;
 let pidStore;
 /** @type {import('@instana/core/src/config').InstanaConfig} */
 let config;
-let isOtlpExporterEnabled = false;
 
 // How many extra characters are to be reserved for the inode and
 // file descriptor fields in the collector announce cycle.
@@ -30,14 +29,10 @@ const paddingForInodeAndFileDescriptor = 200;
 //       profiles. We increase it to 20mb and see if that helps.
 const maxContentLength = 1024 * 1024 * 20;
 let maxContentErrorHasBeenLogged = false;
+let maxContentErrorForLogsHasBeenLogged = false;
 
 const http = uninstrumentedHttp.http;
 let isConnected = false;
-
-/**
- * @type {number | undefined}
- */
-let otlpPort;
 
 /** @type {string | null} */
 let cpuSetFileContent = null;
@@ -53,8 +48,6 @@ exports.init = function init(_config, _pidStore) {
 
   cmdline.init(config);
   cpuSetFileContent = getCpuSetFileContent();
-  isOtlpExporterEnabled = config.tracing.otlp.enabled;
-  otlpPort = config.tracing.otlp.port;
 };
 
 /**
@@ -62,7 +55,6 @@ exports.init = function init(_config, _pidStore) {
  */
 exports.activate = function activate(_config) {
   config = _config;
-  isOtlpExporterEnabled = config.tracing.otlp.enabled;
 };
 
 exports.AgentEventSeverity = {
@@ -105,37 +97,6 @@ exports.AgentEventSeverity = {
  * @property {string} [cpuSetFileContent]
  */
 
-/** @type {Record<string, { otlpPath: string, instanaPath: () => string }>} */
-const EXPORT_ENDPOINTS = {
-  traces: {
-    otlpPath: '/v1/traces',
-    instanaPath: () => `/com.instana.plugin.nodejs/traces.${pidStore.pid}`
-  },
-  metrics: {
-    otlpPath: '/v1/metrics',
-    instanaPath: () => `/com.instana.plugin.nodejs.${pidStore.pid}`
-  }
-};
-
-/**
- * @param {string} type
- * @returns { {path: string, port: number} }
- */
-function resolveExportEndpoint(type) {
-  const endpoint = EXPORT_ENDPOINTS[type];
-
-  if (isOtlpExporterEnabled) {
-    return {
-      path: endpoint.otlpPath,
-      port: otlpPort
-    };
-  }
-
-  return {
-    path: endpoint.instanaPath(),
-    port: agentOpts.port
-  };
-}
 /**
  * @param {(err: Error, rawResponse?: string) => void} callback
  */
@@ -351,15 +312,21 @@ function checkWhetherResponseForPathIsOkay(path, cb) {
 }
 
 /**
- * @param {Object<string, *>} data
- * @param {(...args: *) => *} cb
+ * @param {object} options
+ * @param {*} options.data
+ * @param {import('@instana/core/src/dispatcher').ExportTarget} [options.target]
+ * @param {(err?: Error, body?: *) => void} options.cb
  */
-exports.sendMetrics = function sendMetrics(data, cb) {
+exports.sendMetrics = function sendMetrics({ data, target, cb }) {
   cb = util.atMostOnce('callback for sendMetrics', cb);
 
-  const exportTarget = resolveExportEndpoint('metrics');
+  if (!target?.path) {
+    return cb(new Error('Cannot send metrics without an export target path.'));
+  }
+
   sendData({
-    ...exportTarget,
+    path: target.path,
+    port: target.port || agentOpts.port,
     data,
     cb: (err, body) => {
       if (err) {
@@ -389,11 +356,12 @@ exports.sendMetrics = function sendMetrics(data, cb) {
 };
 
 /**
- *
- * @param {Array.<InstanaBaseSpan>|Object} spans
- * @param {(...args: *) => *} cb
+ * @param {object} options
+ * @param {Array.<InstanaBaseSpan>|Object} options.spans
+ * @param {import('@instana/core/src/dispatcher').ExportTarget} [options.target]
+ * @param {(err?: Error, body?: *) => void} options.cb
  */
-exports.sendSpans = function sendSpans(spans, cb) {
+exports.sendSpans = function sendSpans({ spans, target, cb }) {
   const callback = util.atMostOnce('callback for sendSpans', err => {
     if (err && !maxContentErrorHasBeenLogged && err instanceof PayloadTooLargeError) {
       if (Array.isArray(spans)) {
@@ -410,10 +378,51 @@ exports.sendSpans = function sendSpans(spans, cb) {
     }
     cb(err);
   });
-  const exportTarget = resolveExportEndpoint('traces');
+
+  if (!target?.path) {
+    return callback(new Error('Cannot send spans without an export target path.'));
+  }
+
   sendData({
-    ...exportTarget,
+    path: target.path,
+    port: target.port || agentOpts.port,
     data: spans,
+    cb: callback,
+    ignore404: true
+  });
+};
+
+/**
+ * @param {object} options
+ * @param {Object} options.logs
+ * @param {import('@instana/core/src/dispatcher').ExportTarget} options.target
+ * @param {(err?: Error) => void} options.cb
+ */
+exports.sendLogs = function sendLogs({ logs, target, cb }) {
+  const callback = util.atMostOnce('callback for sendLogs', err => {
+    if (err && err instanceof PayloadTooLargeError) {
+      if (!maxContentErrorForLogsHasBeenLogged) {
+        logger.warn('Failed to send logs to the agent because the payload is too large. Dropping this batch of logs.');
+        maxContentErrorForLogsHasBeenLogged = true;
+      } else {
+        logger.debug('Dropping a batch of logs because the payload is too large.');
+      }
+      return cb();
+    }
+    if (err) {
+      logger.debug(`Failed to send logs: ${err.message}`);
+    }
+    cb(err);
+  });
+
+  if (!target?.path) {
+    return callback(new Error('Cannot send logs without an export target path.'));
+  }
+
+  sendData({
+    path: target.path,
+    port: target.port || agentOpts.port,
+    data: logs,
     cb: callback,
     ignore404: true
   });

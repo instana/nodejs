@@ -5,7 +5,7 @@
 
 'use strict';
 
-const { backendConnector } = require('@instana/serverless');
+const { dispatcher } = require('@instana/core');
 const processorRegistry = require('./processorRegistry');
 
 let transmissionDelay = 1000;
@@ -56,7 +56,7 @@ function sendMetrics() {
     return;
   }
 
-  backendConnector.sendMetrics(payload, onMetricsHaveBeenSent.bind(null, uncompressedPerProcessor));
+  dispatcher.exportMetrics(payload, onMetricsHaveBeenSent.bind(null, uncompressedPerProcessor));
 }
 
 function onMetricsHaveBeenSent(transmittedPayloadPerProcessor, error) {

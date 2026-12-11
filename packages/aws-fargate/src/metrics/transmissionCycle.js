@@ -5,7 +5,7 @@
 
 'use strict';
 
-const { backendConnector } = require('@instana/serverless');
+const { dispatcher } = require('@instana/core');
 const processorRegistry = require('./processorRegistry');
 
 let transmissionDelay;
@@ -60,7 +60,7 @@ function sendMetrics() {
   }
 
   // TODO Maybe fargate should send _BUNDLES_?
-  backendConnector.sendMetrics(payload, onMetricsHaveBeenSent.bind(null, uncompressedPerProcessor));
+  dispatcher.exportMetrics(payload, onMetricsHaveBeenSent.bind(null, uncompressedPerProcessor));
 }
 
 function onMetricsHaveBeenSent(transmittedPayloadPerProcessor, error) {

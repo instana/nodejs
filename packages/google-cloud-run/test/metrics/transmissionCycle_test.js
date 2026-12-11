@@ -61,8 +61,8 @@ describe('transmission cycle', function () {
     onReadyPayload = null;
     onReadyError = null;
     transmissionCycle = proxyquire('../../src/metrics/transmissionCycle', {
-      '@instana/serverless': {
-        backendConnector: { sendMetrics }
+      '@instana/core': {
+        dispatcher: { exportMetrics: sendMetrics }
       }
     });
   });

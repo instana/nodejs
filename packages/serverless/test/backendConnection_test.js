@@ -6,6 +6,7 @@
 
 const expect = require('chai').expect;
 const sinon = require('sinon');
+const proxyquire = require('proxyquire');
 const backendConnector = require('../src/backendConnection');
 const uninstrumentedHttp = require('../src/uninstrumentedHttp');
 const testConfig = require('@_local/core/test/config');
@@ -29,8 +30,11 @@ const sendBundle = async () => {
 };
 const sendSpans = async () => {
   return new Promise(resolve => {
-    backendConnector.sendSpans({}, () => {
-      resolve();
+    backendConnector.sendSpans({
+      spans: {},
+      cb: () => {
+        resolve();
+      }
     });
   });
 };
@@ -433,6 +437,191 @@ describe('[UNIT] backend connector', () => {
     });
   });
 
+  describe('export target with url', function () {
+    this.timeout(testConfig.getTestTimeout());
+
+    let httpRequestStub;
+    let httpsRequestStub;
+    let fakeRequest;
+    let handlers;
+    let target;
+
+    const payload = { resourceSpans: [] };
+
+    beforeEach(() => {
+      handlers = {};
+      fakeRequest = {
+        on: (event, fn) => {
+          handlers[event] = fn;
+          return fakeRequest;
+        },
+        end: sinon.stub(),
+        once: sinon.stub(),
+        removeAllListeners: sinon.stub(),
+        destroy: sinon.stub(),
+        destroyed: false
+      };
+
+      httpRequestStub = sinon.stub().returns(fakeRequest);
+      httpsRequestStub = sinon.stub().returns(fakeRequest);
+      sinon.stub(uninstrumentedHttp, 'http').value({ request: httpRequestStub });
+      sinon.stub(uninstrumentedHttp, 'https').value({ request: httpsRequestStub });
+      sinon.stub(environmentUtil, 'getBackendHost').returns('acceptor.example.com');
+      sinon.stub(environmentUtil, 'getBackendPath').returns('/');
+      sinon.stub(environmentUtil, 'getInstanaAgentKey').returns('fake key');
+
+      target = {
+        path: '/v1/traces',
+        url: 'https://otlp.example.com:4318/prefix/v1/traces',
+        headers: { 'x-api-key': 'k' }
+      };
+      backendConnector.init({ config });
+    });
+
+    afterEach(() => {
+      sinon.restore();
+    });
+
+    it('should send spans to the url of the target with the configured headers', () => {
+      backendConnector.sendSpans({ spans: payload, target, cb: () => {} });
+
+      expect(httpsRequestStub.calledOnce).to.be.true;
+      const reqOptions = httpsRequestStub.getCall(0).args[0];
+      expect(reqOptions.hostname).to.equal('otlp.example.com');
+      expect(reqOptions.port).to.equal('4318');
+      expect(reqOptions.path).to.equal('/prefix/v1/traces');
+      expect(reqOptions.method).to.equal('POST');
+      expect(reqOptions.headers['x-api-key']).to.equal('k');
+      expect(reqOptions.headers['Content-Type']).to.equal('application/json');
+      expect(fakeRequest.end.calledWith(JSON.stringify(payload))).to.be.true;
+    });
+
+    it('should not send the Instana agent key to the target url', () => {
+      backendConnector.sendSpans({ spans: payload, target, cb: () => {} });
+
+      const reqOptions = httpsRequestStub.getCall(0).args[0];
+      expect(Object.keys(reqOptions.headers).map(h => h.toLowerCase())).to.not.include('x-instana-key');
+    });
+
+    it('should send logs to the url of the target', () => {
+      target.url = 'https://otlp.example.com:4318/prefix/v1/logs';
+      backendConnector.sendLogs({ logs: payload, target, cb: () => {} });
+
+      expect(httpsRequestStub.getCall(0).args[0].path).to.equal('/prefix/v1/logs');
+    });
+
+    it('should send metrics to the url of the target', () => {
+      target.url = 'https://otlp.example.com:4318/prefix/v1/metrics';
+      backendConnector.sendMetrics({ data: { resourceMetrics: [] }, target, cb: () => {} });
+
+      expect(httpsRequestStub.getCall(0).args[0].path).to.equal('/prefix/v1/metrics');
+    });
+
+    it('should use plain http for an http url and default the port', () => {
+      target.url = 'http://localhost/v1/logs';
+      backendConnector.sendLogs({ logs: payload, target, cb: () => {} });
+
+      expect(httpsRequestStub.called).to.be.false;
+      const reqOptions = httpRequestStub.getCall(0).args[0];
+      expect(reqOptions.port).to.equal(80);
+      expect(reqOptions.path).to.equal('/v1/logs');
+    });
+
+    it('should call back without error for a 2xx response', done => {
+      backendConnector.sendSpans({
+        spans: payload,
+        target,
+        cb: err => {
+          expect(err).to.not.exist;
+          done();
+        }
+      });
+      handlers.response({ statusCode: 200, resume: sinon.stub() });
+    });
+
+    it('should call back with an error for a non-2xx response', done => {
+      backendConnector.sendSpans({
+        spans: payload,
+        target,
+        cb: err => {
+          expect(err.message).to.include('503');
+          done();
+        }
+      });
+      handlers.response({ statusCode: 503, resume: sinon.stub() });
+    });
+
+    it('should call back with an error if the request fails', done => {
+      backendConnector.sendLogs({
+        logs: payload,
+        target,
+        cb: err => {
+          expect(err.message).to.equal('boom');
+          done();
+        }
+      });
+      handlers.error(new Error('boom'));
+    });
+
+    it('should call back with an error and destroy the request on timeout', done => {
+      backendConnector.sendLogs({
+        logs: payload,
+        target,
+        cb: err => {
+          expect(err.message).to.include('Timeout');
+          expect(fakeRequest.destroy.called).to.be.true;
+          done();
+        }
+      });
+      handlers.timeout();
+    });
+
+    it('should call back only once', () => {
+      const callback = sinon.spy();
+      backendConnector.sendLogs({ logs: payload, target, cb: callback });
+      handlers.error(new Error('boom'));
+      handlers.timeout();
+
+      expect(callback.calledOnce).to.be.true;
+    });
+
+    it('should call back with an error if the url is malformed', done => {
+      target.url = 'not a url';
+      backendConnector.sendSpans({
+        spans: payload,
+        target,
+        cb: err => {
+          expect(err).to.exist;
+          expect(httpsRequestStub.called).to.be.false;
+          done();
+        }
+      });
+    });
+
+    it('should send spans to the serverless acceptor if the target has no url', () => {
+      delete target.url;
+      backendConnector.sendSpans({ spans: payload, target, cb: () => {} });
+
+      expect(httpsRequestStub.getCall(0).args[0].hostname).to.equal('acceptor.example.com');
+      expect(httpsRequestStub.getCall(0).args[0].path).to.equal('/traces');
+    });
+
+    it('should send spans to the serverless acceptor if there is no target', () => {
+      backendConnector.sendSpans({ spans: payload, cb: () => {} });
+
+      expect(httpsRequestStub.getCall(0).args[0].hostname).to.equal('acceptor.example.com');
+      expect(httpsRequestStub.getCall(0).args[0].path).to.equal('/traces');
+    });
+
+    it('should send logs to the serverless acceptor /logs if there is no target url', () => {
+      backendConnector.sendLogs({ logs: payload, cb: () => {} });
+
+      const reqOptions = httpsRequestStub.getCall(0).args[0];
+      expect(reqOptions.hostname).to.equal('acceptor.example.com');
+      expect(reqOptions.path).to.equal('/logs');
+    });
+  });
+
   describe('Agent Key cases', function () {
     this.timeout(testConfig.getTestTimeout());
 
@@ -468,13 +657,401 @@ describe('[UNIT] backend connector', () => {
     it('should return error when agent key is not set', cb => {
       config.logger.warn = sinon.spy();
 
-      backendConnector.sendSpans({}, err => {
+      backendConnector.sendSpans({
+        spans: {},
+        cb: err => {
+          expect(err).to.not.exist;
+          expect(config.logger.warn.calledOnce).to.be.true;
+          expect(config.logger.warn.firstCall.args[0]).to.include(
+            'No Instana agent key configured. Cannot send data to Instana.'
+          );
+          cb();
+        }
+      });
+    });
+  });
+
+  describe('Configuration options and initialization', function () {
+    this.timeout(testConfig.getTestTimeout());
+
+    let originalTimeout;
+    let originalProxy;
+
+    beforeEach(() => {
+      originalTimeout = process.env.INSTANA_TIMEOUT;
+      originalProxy = process.env.INSTANA_ENDPOINT_PROXY;
+    });
+
+    afterEach(() => {
+      if (originalTimeout !== undefined) {
+        process.env.INSTANA_TIMEOUT = originalTimeout;
+      } else {
+        delete process.env.INSTANA_TIMEOUT;
+      }
+      if (originalProxy !== undefined) {
+        process.env.INSTANA_ENDPOINT_PROXY = originalProxy;
+      } else {
+        delete process.env.INSTANA_ENDPOINT_PROXY;
+      }
+      sinon.restore();
+    });
+
+    it('should warn and fallback for invalid INSTANA_TIMEOUT', () => {
+      process.env.INSTANA_TIMEOUT = 'invalid-timeout';
+      const warnSpy = sinon.spy();
+      backendConnector.init({ config: { logger: { ...createFakeLogger(), warn: warnSpy } } });
+      expect(warnSpy.calledOnce).to.be.true;
+      expect(warnSpy.firstCall.args[0]).to.include('cannot be parsed to a valid numerical value');
+    });
+
+    it('should configure proxy when INSTANA_ENDPOINT_PROXY is set and not unencrypted', () => {
+      process.env.INSTANA_ENDPOINT_PROXY = 'http://proxy.example.com:8080';
+      const infoSpy = sinon.spy();
+      const connector = proxyquire('../src/backendConnection', {});
+      connector.init({ config: { logger: { ...createFakeLogger(), info: infoSpy } } });
+      expect(infoSpy.calledOnce).to.be.true;
+      expect(infoSpy.firstCall.args[0]).to.include('routed via a proxy server');
+    });
+
+    it('should warn when INSTANA_ENDPOINT_PROXY is set with unencrypted communication', () => {
+      process.env.INSTANA_ENDPOINT_PROXY = 'http://proxy.example.com:8080';
+      sinon.stub(environmentUtil, 'sendUnencrypted').value(true);
+      const warnSpy = sinon.spy();
+      const connector = proxyquire('../src/backendConnection', {});
+      connector.init({ config: { logger: { ...createFakeLogger(), warn: warnSpy } } });
+      expect(warnSpy.calledOnce).to.be.true;
+      expect(warnSpy.firstCall.args[0]).to.include('combination is not supported');
+    });
+
+    it('should generate request id when logger is in debug mode', () => {
+      const debugLogger = {
+        ...createFakeLogger(),
+        isInDebugMode: () => true,
+        debug: sinon.spy()
+      };
+      backendConnector.init({ config: { logger: debugLogger } });
+      sinon.stub(environmentUtil, 'getInstanaAgentKey').returns('fake-key');
+      sinon.stub(environmentUtil, 'getBackendHost').returns('example.com');
+      sinon.stub(environmentUtil, 'getBackendPath').returns('/');
+
+      const fakeReq = {
+        on: sinon.stub(),
+        end: (payload, cb) => cb && cb(),
+        setTimeout: sinon.stub(),
+        once: sinon.stub(),
+        removeAllListeners: sinon.stub(),
+        destroy: sinon.stub()
+      };
+      sinon.stub(uninstrumentedHttp, 'https').value({ request: sinon.stub().returns(fakeReq) });
+
+      backendConnector.sendBundle({ spans: [] }, false, () => {});
+      expect(debugLogger.debug.called).to.be.true;
+    });
+
+    it('should warn when sending unencrypted', () => {
+      sinon.stub(environmentUtil, 'sendUnencrypted').value(true);
+      const warnSpy = sinon.spy();
+      const connector = proxyquire('../src/backendConnection', {});
+      connector.init({ config: { logger: { ...createFakeLogger(), warn: warnSpy } } });
+      sinon.stub(environmentUtil, 'getInstanaAgentKey').returns('fake-key');
+      sinon.stub(environmentUtil, 'getBackendHost').returns('example.com');
+      sinon.stub(environmentUtil, 'getBackendPath').returns('/');
+
+      const fakeReq = {
+        on: sinon.stub(),
+        end: (payload, cb) => cb && cb(),
+        setTimeout: sinon.stub(),
+        once: sinon.stub(),
+        removeAllListeners: sinon.stub(),
+        destroy: sinon.stub()
+      };
+      sinon.stub(uninstrumentedHttp, 'http').value({ request: sinon.stub().returns(fakeReq) });
+
+      connector.sendBundle({ spans: [] }, false, () => {});
+      expect(warnSpy.called).to.be.true;
+      expect(warnSpy.firstCall.args[0]).to.include('traffic to Instana is send unencrypted');
+    });
+  });
+
+  describe('Serverless Acceptor direct sending and error handling', function () {
+    this.timeout(testConfig.getTestTimeout());
+
+    let requestStub;
+    let fakeRequest;
+    let handlers;
+
+    beforeEach(() => {
+      handlers = {};
+      fakeRequest = {
+        on: (event, fn) => {
+          handlers[event] = fn;
+          return fakeRequest;
+        },
+        end: sinon.stub(),
+        setTimeout: sinon.stub(),
+        once: sinon.stub(),
+        removeAllListeners: sinon.stub(),
+        destroy: sinon.stub(),
+        destroyed: false
+      };
+
+      requestStub = sinon.stub().returns(fakeRequest);
+      sinon.stub(uninstrumentedHttp, 'https').value({ request: requestStub });
+      sinon.stub(environmentUtil, 'getBackendHost').returns('acceptor.example.com');
+      sinon.stub(environmentUtil, 'getBackendPath').returns('/');
+      sinon.stub(environmentUtil, 'getInstanaAgentKey').returns('fake-key');
+
+      backendConnector.init({ config, isLambdaRequest: true, retries: false });
+    });
+
+    afterEach(() => {
+      sinon.restore();
+    });
+
+    it('should send metrics directly to serverless acceptor when target has no url', done => {
+      fakeRequest.end.callsFake((payload, cb) => {
+        if (cb) cb();
+      });
+      backendConnector.sendMetrics({
+        data: { plugins: [{ name: 'test' }] },
+        cb: err => {
+          expect(err).to.not.exist;
+          expect(requestStub.calledOnce).to.be.true;
+          expect(requestStub.getCall(0).args[0].path).to.equal('/metrics');
+          done();
+        }
+      });
+    });
+
+    it('should send traces and call back on end flush', done => {
+      fakeRequest.end.callsFake((payload, cb) => {
+        if (cb) cb();
+      });
+      backendConnector.sendSpans({
+        spans: [{ n: 'test' }],
+        cb: err => {
+          expect(err).to.not.exist;
+          expect(requestStub.calledOnce).to.be.true;
+          expect(requestStub.getCall(0).args[0].path).to.equal('/traces');
+          done();
+        }
+      });
+    });
+
+    it('should cleanup requests on finalLambdaRequest with skipWaitingForHttpResponse', done => {
+      fakeRequest.end.callsFake((payload, cb) => {
+        if (cb) cb();
+      });
+      backendConnector.sendBundle({ spans: [] }, true, err => {
         expect(err).to.not.exist;
-        expect(config.logger.warn.calledOnce).to.be.true;
-        expect(config.logger.warn.firstCall.args[0]).to.include(
-          'No Instana agent key configured. Cannot send data to Instana.'
-        );
-        cb();
+        done();
+      });
+    });
+
+    it('should log proxy error message when error occurs with proxy agent', done => {
+      process.env.INSTANA_ENDPOINT_PROXY = 'http://proxy.example.com:8080';
+      const connector = proxyquire('../src/backendConnection', {});
+      connector.init({ config, isLambdaRequest: true });
+      delete process.env.INSTANA_ENDPOINT_PROXY;
+
+      connector.sendSpans({
+        spans: [{ n: 'test' }],
+        cb: err => {
+          expect(err).to.exist;
+          expect(err.message).to.equal('proxy failure');
+          done();
+        }
+      });
+
+      expect(handlers.error).to.exist;
+      handlers.error(new Error('proxy failure'));
+    });
+
+    it('should handle timeout and call cleanup and callback without retries', done => {
+      let onceErrorHandler;
+      fakeRequest.once = sinon.stub().callsFake((event, fn) => {
+        if (event === 'error') onceErrorHandler = fn;
+      });
+      fakeRequest.destroy = sinon.stub().callsFake(() => {
+        throw new Error('destroy failed');
+      });
+
+      backendConnector.sendSpans({
+        spans: [{ n: 'test' }],
+        cb: err => {
+          expect(err).to.not.exist;
+          expect(fakeRequest.removeAllListeners.called).to.be.true;
+          if (onceErrorHandler) onceErrorHandler(new Error('post-cleanup error'));
+          done();
+        }
+      });
+      expect(handlers.timeout).to.exist;
+      handlers.timeout();
+    });
+
+    it('should handle timeout with retries enabled', done => {
+      backendConnector.init({ config, isLambdaRequest: true, retries: true });
+      backendConnector.sendSpans({
+        spans: [{ n: 'test' }],
+        cb: err => {
+          expect(err).to.not.exist;
+          // initial request + exactly one retry
+          expect(requestStub.callCount).to.equal(2);
+          done();
+        }
+      });
+      expect(requestStub.callCount).to.equal(1);
+      handlers.timeout();
+      expect(requestStub.callCount).to.equal(2);
+      handlers.timeout();
+    });
+
+    it('should handle error when request is already destroyed', done => {
+      backendConnector.sendSpans({
+        spans: [{ n: 'test' }],
+        cb: err => {
+          expect(err).to.not.exist;
+          done();
+        }
+      });
+      fakeRequest.destroyed = true;
+      expect(handlers.error).to.exist;
+      handlers.error(new Error('socket hang up'));
+    });
+
+    it('should handle error without retries and callback with error', done => {
+      backendConnector.sendSpans({
+        spans: [{ n: 'test' }],
+        cb: err => {
+          expect(err).to.exist;
+          expect(err.message).to.equal('connect ECONNREFUSED');
+          done();
+        }
+      });
+      expect(handlers.error).to.exist;
+      handlers.error(new Error('connect ECONNREFUSED'));
+    });
+
+    it('should handle error with retries enabled and exhaust tries', done => {
+      backendConnector.init({ config, isLambdaRequest: true, retries: true });
+      backendConnector.sendSpans({
+        spans: [{ n: 'test' }],
+        cb: err => {
+          expect(err).to.exist;
+          expect(err.message).to.equal('connect ECONNREFUSED');
+          // initial request + exactly one retry, no further attempts
+          expect(requestStub.callCount).to.equal(2);
+          done();
+        }
+      });
+      expect(requestStub.callCount).to.equal(1);
+      handlers.error(new Error('connect ECONNREFUSED'));
+      expect(requestStub.callCount).to.equal(2);
+      handlers.error(new Error('connect ECONNREFUSED'));
+    });
+
+    it('should clean up requests on finalLambdaRequest when skipWaitingForHttpResponse is false (proxy enabled)', done => {
+      process.env.INSTANA_ENDPOINT_PROXY = 'http://proxy.example.com:8080';
+      const connector = proxyquire('../src/backendConnection', {});
+      connector.init({ config, isLambdaRequest: true });
+      delete process.env.INSTANA_ENDPOINT_PROXY;
+
+      let responseCb;
+      requestStub.callsFake((opts, cb) => {
+        responseCb = cb;
+        return fakeRequest;
+      });
+
+      connector.sendBundle({ spans: [] }, true, err => {
+        expect(err).to.not.exist;
+        done();
+      });
+
+      expect(responseCb).to.exist;
+      responseCb();
+    });
+  });
+
+  describe('Lambda extension timeout and error handling', function () {
+    this.timeout(testConfig.getTestTimeout());
+
+    let httpRequestStub;
+    let fakeRequest;
+    let handlers;
+
+    let httpsRequestStub;
+
+    beforeEach(() => {
+      handlers = {};
+      fakeRequest = {
+        on: sinon.stub().callsFake((event, fn) => {
+          handlers[event] = fn;
+          return fakeRequest;
+        }),
+        end: sinon.stub().callsFake((payload, cb) => {
+          if (cb) cb();
+        }),
+        setTimeout: sinon.stub(),
+        once: sinon.stub(),
+        removeAllListeners: sinon.stub(),
+        destroy: sinon.stub(),
+        destroyed: false
+      };
+
+      httpRequestStub = sinon.stub().returns(fakeRequest);
+      httpsRequestStub = sinon.stub().returns(fakeRequest);
+      sinon.stub(uninstrumentedHttp, 'http').value({ request: httpRequestStub });
+      sinon.stub(uninstrumentedHttp, 'https').value({ request: httpsRequestStub });
+      sinon.stub(environmentUtil, 'getBackendHost').returns('acceptor.example.com');
+      sinon.stub(environmentUtil, 'getBackendPath').returns('/');
+      sinon.stub(environmentUtil, 'getInstanaAgentKey').returns('fake-key');
+    });
+
+    afterEach(() => {
+      sinon.restore();
+    });
+
+    it('should handle timeout when talking to Lambda extension and retry then fallback to serverless acceptor', done => {
+      backendConnector.init({ config, useLambdaExtension: true, retries: true });
+      const extensionRequests = () =>
+        httpRequestStub.getCalls().filter(c => c.firstArg.path === '/bundle' || c.firstArg.path === '/traces');
+      backendConnector.sendSpans({
+        spans: [{ n: 'test' }],
+        cb: err => {
+          expect(err).to.not.exist;
+          expect(extensionRequests()).to.have.lengthOf(2);
+          expect(httpsRequestStub.callCount).to.equal(1);
+          done();
+        }
+      });
+
+      handlers.timeout();
+      handlers.timeout();
+    });
+
+    it('should handle error when talking to Lambda extension and retry then fallback to serverless acceptor', done => {
+      backendConnector.init({ config, useLambdaExtension: true, retries: true });
+      const extensionRequests = () =>
+        httpRequestStub.getCalls().filter(c => c.firstArg.path === '/bundle' || c.firstArg.path === '/traces');
+      backendConnector.sendSpans({
+        spans: [{ n: 'test' }],
+        cb: err => {
+          expect(err).to.not.exist;
+          expect(extensionRequests()).to.have.lengthOf(2);
+          expect(httpsRequestStub.callCount).to.equal(1);
+          done();
+        }
+      });
+
+      handlers.error(new Error('Extension offline'));
+      handlers.error(new Error('Extension offline'));
+    });
+  });
+
+  describe('downstream connection functions', () => {
+    ['sendSpans', 'sendLogs', 'sendMetrics', 'sendBundle'].forEach(name => {
+      it(`should export ${name}`, () => {
+        expect(backendConnector[name]).to.be.a('function');
       });
     });
   });
