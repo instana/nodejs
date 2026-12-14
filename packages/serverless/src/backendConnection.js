@@ -144,6 +144,27 @@ exports.sendBundle = function sendBundle(bundle, finalLambdaRequest, callback) {
 };
 
 /**
+ * @param {'traces' | 'logs'} signal
+ * @param {import('@instana/core/src/dispatcher').ExportTarget} [target]
+ * @param {(err?: Error) => void} cb
+ * @returns {boolean} true if the data has been dropped
+ */
+function dropIfOtlpEndpointIsMissing(signal, target, cb) {
+  if (!target || target.url) {
+    return false;
+  }
+
+  const specificEnvVar = `OTEL_EXPORTER_OTLP_${signal.toUpperCase()}_ENDPOINT`;
+  logger.debug(
+    `No OTLP endpoint is configured for ${signal}. Set ${specificEnvVar} or OTEL_EXPORTER_OTLP_ENDPOINT. ` +
+      `The ${signal} will not be reported.`
+  );
+
+  cb();
+  return true;
+}
+
+/**
  * @param {object} options
  * @param {*} options.data
  * @param {(err?: Error) => void} options.cb
@@ -152,8 +173,9 @@ exports.sendBundle = function sendBundle(bundle, finalLambdaRequest, callback) {
 exports.sendMetrics = function sendMetrics({ data, target, cb }) {
   const requestId = getRequestId();
 
-  if (target?.url) {
-    return sendToUrl({ target, payload: data, callback: cb, requestId });
+  if (target) {
+    logger.debug(`[${requestId}] OTLP metrics are not supported in serverless environments. Not sending metrics.`);
+    return cb();
   }
 
   logger.debug(`[${requestId}] Sending metrics to Instana (no. of metrics: ${data?.plugins?.length})`);
@@ -173,6 +195,10 @@ exports.sendSpans = function sendSpans({ spans, target, cb }) {
     return sendToUrl({ target, payload: spans, callback: cb, requestId });
   }
 
+  if (dropIfOtlpEndpointIsMissing('traces', target, cb)) {
+    return;
+  }
+
   logger.debug(`[${requestId}] Sending spans to Instana (no. of spans: ${spans?.length})`);
   send({ resourcePath: '/traces', payload: spans, finalLambdaRequest: false, callback: cb, requestId });
 };
@@ -188,6 +214,10 @@ exports.sendLogs = function sendLogs({ logs, target, cb }) {
 
   if (target?.url) {
     return sendToUrl({ target, payload: logs, callback: cb, requestId });
+  }
+
+  if (dropIfOtlpEndpointIsMissing('logs', target, cb)) {
+    return;
   }
 
   logger.debug(`[${requestId}] Sending logs to Instana.`);

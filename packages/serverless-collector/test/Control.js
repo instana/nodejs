@@ -54,7 +54,14 @@ class Control extends AbstractServerlessControl {
       ...this.opts.env
     };
 
-    if (this.opts.unconfigured !== false) {
+    if (this.opts.otlp) {
+      // Export via OTLP to the backend stub instead of the Instana serverless acceptor.
+      env.INSTANA_TRACING_OTLP_ENABLED = 'true';
+      env.OTEL_EXPORTER_OTLP_HEADERS = `x-instana-key=${this.instanaAgentKey}`;
+      if (this.opts.otlp !== 'no-endpoint') {
+        env.OTEL_EXPORTER_OTLP_ENDPOINT = this.backendBaseUrl;
+      }
+    } else if (this.opts.unconfigured !== false) {
       env.INSTANA_ENDPOINT_URL = this.backendBaseUrl;
       env.INSTANA_AGENT_KEY = this.instanaAgentKey;
     }
@@ -114,6 +121,14 @@ class Control extends AbstractServerlessControl {
     return fetch(opts.url, opts).then(response => {
       return response.json();
     });
+  }
+
+  getOtlp(signal) {
+    return fetch(`${this.backendBaseUrl}/received/otlp/${signal}`).then(response => response.json());
+  }
+
+  resetOtlp() {
+    return fetch(`${this.backendBaseUrl}/received/otlp`, { method: 'DELETE' });
   }
 
   getPort() {

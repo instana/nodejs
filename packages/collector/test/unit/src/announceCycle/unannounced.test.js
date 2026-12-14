@@ -1655,7 +1655,7 @@ describe('unannounced state', () => {
         });
       });
 
-      it('should apply non-boolean enabled values as provided by the agent', done => {
+      it('should normalize non-boolean enabled values provided by the agent', done => {
         prepareAnnounceResponse({
           tracing: {
             otlp: {
@@ -1668,10 +1668,122 @@ describe('unannounced state', () => {
             expect(agentOptsStub.config).to.deep.equal({
               tracing: {
                 otlp: {
-                  enabled: 'true'
+                  enabled: true
                 }
               }
             });
+            done();
+          }
+        });
+      });
+
+      it('should ignore an invalid enabled value and keep the existing value', done => {
+        agentOptsStub.config = { tracing: { otlp: { enabled: true, port: 4318 } } };
+
+        prepareAnnounceResponse({
+          tracing: {
+            otlp: {
+              enabled: 'maybe'
+            }
+          }
+        });
+        unannouncedState.enter({
+          transitionTo: () => {
+            expect(agentOptsStub.config).to.deep.equal({ tracing: { otlp: { enabled: true, port: 4318 } } });
+            done();
+          }
+        });
+      });
+
+      it('should apply endpoint, traces/logs endpoints and headers', done => {
+        prepareAnnounceResponse({
+          tracing: {
+            otlp: {
+              enabled: true,
+              endpoint: 'http://otel-collector:4318',
+              headers: { 'api-key': 'secret123', 'x-tenant-id': 'tenant1' },
+              traces: { endpoint: 'http://instana-agent:4318/v1/traces' },
+              logs: { endpoint: 'http://instana-agent:4318/v1/logs' }
+            }
+          }
+        });
+        unannouncedState.enter({
+          transitionTo: () => {
+            expect(agentOptsStub.config).to.deep.equal({
+              tracing: {
+                otlp: {
+                  enabled: true,
+                  endpoint: 'http://otel-collector:4318',
+                  headers: { 'api-key': 'secret123', 'x-tenant-id': 'tenant1' },
+                  traces: { endpoint: 'http://instana-agent:4318/v1/traces' },
+                  logs: { endpoint: 'http://instana-agent:4318/v1/logs' }
+                }
+              }
+            });
+            done();
+          }
+        });
+      });
+
+      it('should accept headers in the OTEL_EXPORTER_OTLP_HEADERS format', done => {
+        prepareAnnounceResponse({
+          tracing: {
+            otlp: {
+              headers: 'api-key=secret123,x-tenant-id=tenant1'
+            }
+          }
+        });
+        unannouncedState.enter({
+          transitionTo: () => {
+            expect(agentOptsStub.config.tracing.otlp.headers).to.deep.equal({
+              'api-key': 'secret123',
+              'x-tenant-id': 'tenant1'
+            });
+            done();
+          }
+        });
+      });
+
+      it('should ignore invalid endpoints and headers', done => {
+        prepareAnnounceResponse({
+          tracing: {
+            otlp: {
+              enabled: true,
+              endpoint: 'otel-collector:4318',
+              headers: 'invalid',
+              traces: { endpoint: 'ftp://secret-host/v1/traces' },
+              logs: { endpoint: 'http://instana-agent:4318/v1/logs' }
+            }
+          }
+        });
+        unannouncedState.enter({
+          transitionTo: () => {
+            expect(agentOptsStub.config).to.deep.equal({
+              tracing: {
+                otlp: {
+                  enabled: true,
+                  logs: { endpoint: 'http://instana-agent:4318/v1/logs' }
+                }
+              }
+            });
+
+            done();
+          }
+        });
+      });
+
+      it('should create the nested traces/logs objects only if they are valid', done => {
+        prepareAnnounceResponse({
+          tracing: {
+            otlp: {
+              traces: { endpoint: 'not a url' },
+              logs: {}
+            }
+          }
+        });
+        unannouncedState.enter({
+          transitionTo: () => {
+            expect(agentOptsStub.config).to.deep.equal({ tracing: { otlp: {} } });
             done();
           }
         });
