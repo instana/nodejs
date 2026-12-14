@@ -22,3 +22,15 @@ npm run system-matrix-test -- prebuilds --local               # this machine, no
   VM directory. Other settings: `SYSTEM_MATRIX_TEST_VM_DIR`, `SYSTEM_MATRIX_TEST_WINDOWS_USER`,
   `SYSTEM_MATRIX_TEST_WINDOWS_NODE_MAJOR`.
 - Exit code 0 only if every selected system passed.
+
+## Running in the SPS pipeline
+
+The runner needs `node`, `git`, `npm` (network for `npm pack`/`npm install` on the host) and a reachable Docker daemon
+(`include: ['dind']` and `['docker-socket']` in the task). Use `--no-open`, the report path is printed at the end.
+The staged install is mounted into the containers with `docker run -v`, so it has to live in a directory the Docker
+daemon can see. `os.tmpdir()` is used, which follows `TMPDIR`:
+
+```sh
+export TMPDIR="$WORKSPACE/tmp" && mkdir -p "$TMPDIR"
+npm run system-matrix-test -- --no-open
+```
