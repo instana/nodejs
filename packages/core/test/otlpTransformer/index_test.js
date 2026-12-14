@@ -97,4 +97,56 @@ describe('otlpTransformer', () => {
       expect(otlpTransformer.getExportTarget('traces')).to.deep.equal({ path: '/v1/traces', port: undefined });
     });
   });
+
+  describe('splitSignals', () => {
+    it('should return empty lists for an empty batch', () => {
+      expect(otlpTransformer.splitSignals([])).to.deep.equal({ traceSpans: [], logSpans: [] });
+    });
+
+    it('should put non-log spans into traceSpans', () => {
+      const http = { n: 'node.http.server', data: { http: { method: 'GET' } } };
+      const exit = { n: 'postgres', data: { pg: { stmt: 'SELECT 1' } } };
+
+      const { traceSpans, logSpans } = otlpTransformer.splitSignals([http, exit]);
+
+      expect(traceSpans).to.deep.equal([http, exit]);
+      expect(logSpans).to.deep.equal([]);
+    });
+
+    it('should put spans with data.log into logSpans', () => {
+      const log = { n: 'log.pino', data: { log: { message: 'hello' } } };
+
+      const { traceSpans, logSpans } = otlpTransformer.splitSignals([log]);
+
+      expect(traceSpans).to.deep.equal([]);
+      expect(logSpans).to.deep.equal([log]);
+    });
+
+    it('should put spans whose name starts with "log." into logSpans', () => {
+      const log = { n: 'log.winston', data: {} };
+
+      const { logSpans } = otlpTransformer.splitSignals([log]);
+
+      expect(logSpans).to.deep.equal([log]);
+    });
+
+    it('should split a mixed batch and keep the original order within each signal', () => {
+      const http = { n: 'node.http.server', data: {} };
+      const log1 = { n: 'log.pino', data: { log: { message: '1' } } };
+      const exit = { n: 'redis', data: {} };
+      const log2 = { n: 'log.bunyan', data: { log: { message: '2' } } };
+
+      const { traceSpans, logSpans } = otlpTransformer.splitSignals([http, log1, exit, log2]);
+
+      expect(traceSpans).to.deep.equal([http, exit]);
+      expect(logSpans).to.deep.equal([log1, log2]);
+    });
+
+    it('should treat falsy entries as non-log spans', () => {
+      const { traceSpans, logSpans } = otlpTransformer.splitSignals([null, undefined]);
+
+      expect(traceSpans).to.deep.equal([null, undefined]);
+      expect(logSpans).to.deep.equal([]);
+    });
+  });
 });

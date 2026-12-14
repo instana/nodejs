@@ -170,12 +170,45 @@ node .sps/scripts/generate-pipeline-configs.js --node-version=22
 | `core-group` | core, metrics-util, serverless, serverless-collector, shared-metrics |
 | `cloud` | aws-lambda, aws-fargate, azure-container-services, google-cloud-run |
 | `opentelemetry` | opentelemetry-exporter, opentelemetry-sampler |
+| `otlp-exporter` | OTLP exporter: `otlp-core`, `otlp-serverless`, `otlp-collector` (see [OTLP exporter pipeline](#otlp-exporter-pipeline)) |
 | `autoprofile` | autoprofile package tests |
 | `pr-general` | General PR checks (lint, format, build) |
 | `pr-verify` | PR verification tasks |
 | `upload-currency-report` | Uploads currency report artifact |
 
 </details>
+
+### OTLP exporter pipeline
+
+`otlp-exporter` is a dedicated pipeline for the OTLP exporter (`packages/core/src/otlpTransformer`). It runs three
+independent tasks, each with its own check-run, lcov report and COS test list:
+
+| Task | Tests | Coverage gate |
+|---|---|---|
+| `otlp-core` | Every `packages/core/test/**/*test.js` file that mentions `otlp` (`test:ci:otlp-core`) | `packages/core/src/otlpTransformer/**` — lines ≥ 95 %, branches ≥ 90 % |
+| `otlp-serverless` | Every `packages/serverless/test/**/*test.js` file that mentions `otlp` (`test:ci:otlp-serverless`) | `backendConnection.js` + `environment.js` — lines ≥ 90 %, branches ≥ 85 % |
+| `otlp-collector` | `misc/otlp-exporter`, `metrics/otlp_metrics` integration tests (each starts its own app) and the OTLP unit tests `agent_connection.test.js` and `unannounced.test.js` | none |
+
+- Tests are selected by content (`grep -rliE otlp`). A new test that mentions `otlp` is picked up automatically.
+- A collector OTLP test in another folder must be added to `OTLP_COLLECTOR_PATHS` in the generator.
+- These tests also run in `core-group`, `collector-misc-*` and `collector-metrics`. This pipeline is the focused OTLP
+  signal and the only one that enforces coverage thresholds.
+- Thresholds live in `OTLP_CORE_COVERAGE_GATE` / `OTLP_SERVERLESS_COVERAGE_GATE` in the generator. Raise them as coverage grows.
+
+Run it on demand:
+
+```bash
+.sps/scripts/run-pipeline.sh --branch <branch> --node-version 24 --trigger otlp-exporter
+```
+
+Reproduce a gate locally:
+
+```bash
+export TEST_FILES="$(cd packages/core && grep -rliE otlp test --include='*test.js' --exclude-dir=node_modules | sort | tr '\n' ' ')"
+CI=true npm run coverage-ci --npm_command="test:ci:otlp-core" --report_dir="otlp-core"
+npx c8 check-coverage --all --temp-directory=./coverage/otlp-core/tmp-processed \
+  --include='packages/core/src/otlpTransformer/**' --lines=95 --branches=90
+```
 
 ---
 

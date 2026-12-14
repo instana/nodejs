@@ -36,6 +36,7 @@ const ALL_SIMPLE_TARGETS = [
   'autoprofile',
   'core-group',
   'opentelemetry',
+  'otlp-exporter',
   'pr-general',
   'pr-verify',
   'upload-currency-report'
@@ -731,6 +732,15 @@ function buildCurrencyTasks(pkgName, folder, group) {
   });
 }
 
+/**
+ * @param {object} [options]
+ * @param {string} [options.pkgDir]        - Package folder under packages/ (default: taskSlug).
+ * @param {string} [options.testFilesFilter] - If set, TEST_FILES are the `*test.js` files under test/ whose
+ *                                           content matches this extended regex (grep -E, case-insensitive)
+ *                                           instead of every test file of the package.
+ * @param {{ include: string, lines: number, branches: number }} [options.coverageGate] - If set, the task fails
+ *                                           when coverage of the files matching `include` is below the thresholds.
+ */
 function buildSimpleTask(
   taskSlug,
   displayName,
@@ -738,8 +748,10 @@ function buildSimpleTask(
   needs = [],
   extraEnv = null,
   supportsEsm = false,
-  needsRebuild = false
+  needsRebuild = false,
+  options = {}
 ) {
+  const pkgDir = options.pkgDir || taskSlug;
   const scriptLines = ['#!/usr/bin/env bash', 'set -eo pipefail', ''];
   scriptLines.push('node_version="${node_version:-$(get_env node-version "$(get_env NODE_VERSION "")")}"');
   scriptLines.push('REPO_DIR="$WORKSPACE/$(load_repo app-repo path)"');
@@ -820,10 +832,23 @@ function buildSimpleTask(
   }
 
   scriptLines.push('# collect test files');
-  scriptLines.push(
-    `TEST_FILES=\$(cd packages/${taskSlug} && find test -name '*test.js' -not -path '*/node_modules/*' | sort | tr '\\n' ' ')`
-  );
+  if (options.testFilesFilter) {
+    scriptLines.push(
+      `TEST_FILES=\$(cd packages/${pkgDir} && grep -rliE '${options.testFilesFilter}' test --include='*test.js' --exclude-dir=node_modules | sort | tr '\\n' ' ')`
+    );
+  } else {
+    scriptLines.push(
+      `TEST_FILES=\$(cd packages/${pkgDir} && find test -name '*test.js' -not -path '*/node_modules/*' | sort | tr '\\n' ' ')`
+    );
+  }
   scriptLines.push('');
+  if (options.testFilesFilter) {
+    scriptLines.push('if [ -z "$TEST_FILES" ]; then');
+    scriptLines.push(`  echo 'ERROR: No test files found for ${displayName}.'`);
+    scriptLines.push('  exit 1');
+    scriptLines.push('fi');
+    scriptLines.push('');
+  }
 
   if (extraEnv) {
     scriptLines.push(`export ${extraEnv}`);
@@ -844,6 +869,25 @@ function buildSimpleTask(
       supportsEsm
     )
   );
+
+  if (options.coverageGate) {
+    const gate = options.coverageGate;
+    scriptLines.push(`# coverage gate: ${gate.include} (lines >= ${gate.lines}%, branches >= ${gate.branches}%)`);
+    scriptLines.push('if [ $LAST_EXIT -eq 0 ]; then');
+    scriptLines.push('  docker run --rm \\');
+    scriptLines.push('    --network "container:${FILTER_CTR}" \\');
+    scriptLines.push('    --volume "$REPO_DIR:/work" \\');
+    scriptLines.push('    --workdir /work \\');
+    scriptLines.push('    "$NODE_IMAGE" \\');
+    scriptLines.push(
+      `    npx c8 check-coverage --all --temp-directory=./coverage/${taskSlug}/tmp-processed --include='${gate.include}' --lines=${gate.lines} --branches=${gate.branches} || LAST_EXIT=$?`
+    );
+    scriptLines.push('  if [ $LAST_EXIT -ne 0 ]; then');
+    scriptLines.push(`    echo "ERROR: coverage of ${gate.include} is below the required thresholds."`);
+    scriptLines.push('  fi');
+    scriptLines.push('fi');
+    scriptLines.push('');
+  }
 
   scriptLines.push('# Cleanup filter container so host has direct connectivity for uploads');
   scriptLines.push('cleanup');
@@ -1422,6 +1466,25 @@ const GROUP_TARGETS = {
   'core-group': ['core', 'metrics-util', 'serverless', 'serverless-collector', 'shared-metrics']
 };
 
+// Dedicated OTLP exporter pipeline. Three independent tasks (own check-run, own lcov, own COS test list):
+//  - otlp-core:       core tests that mention OTLP, gated on coverage of src/otlpTransformer
+//  - otlp-serverless: serverless tests that mention OTLP, gated on coverage of the serverless OTLP export code
+//  - otlp-collector:  collector OTLP integration tests (own app per test) and OTLP related unit tests
+// These tests also run in core-group / collector-misc-* / collector-metrics. This pipeline gives a focused OTLP
+// signal and enforces the coverage thresholds.
+const OTLP_CORE_COVERAGE_GATE = { include: 'packages/core/src/otlpTransformer/**', lines: 95, branches: 90 };
+const OTLP_SERVERLESS_COVERAGE_GATE = {
+  include: 'packages/serverless/src/{backendConnection,environment}.js',
+  lines: 90,
+  branches: 85
+};
+const OTLP_COLLECTOR_PATHS = [
+  'test/integration/misc/otlp-exporter',
+  'test/integration/metrics/otlp_metrics',
+  'test/unit/src/agent_connection.test.js',
+  'test/unit/src/announceCycle/unannounced.test.js'
+];
+
 function generateOne(t) {
   if (t === 'default') {
     const prConfig = {
@@ -1610,6 +1673,34 @@ function generateOne(t) {
         needsRebuild
       );
     }
+    const prConfig = baseConfig(fanOutTasks);
+    writeConfig(t, prConfig, toMainConfig(prConfig), toMainConfig(prConfig, 'sps/main/${node_version%%.*}/$TASK_NAME'));
+  } else if (t === 'otlp-exporter') {
+    const fanOutTasks = {
+      'pr-code-checks-otlp-core': buildSimpleTask(
+        'otlp-core',
+        'otlp-core',
+        'test:ci:otlp-core',
+        [],
+        null,
+        false,
+        false,
+        { pkgDir: 'core', testFilesFilter: 'otlp', coverageGate: OTLP_CORE_COVERAGE_GATE }
+      ),
+      'pr-code-checks-otlp-serverless': buildSimpleTask(
+        'otlp-serverless',
+        'otlp-serverless',
+        'test:ci:otlp-serverless',
+        [],
+        null,
+        false,
+        false,
+        { pkgDir: 'serverless', testFilesFilter: 'otlp', coverageGate: OTLP_SERVERLESS_COVERAGE_GATE }
+      )
+    };
+    const { taskName, task } = buildCollectorTask('otlp-collector', 'otlp-collector', OTLP_COLLECTOR_PATHS, []);
+    fanOutTasks[taskName] = task;
+
     const prConfig = baseConfig(fanOutTasks);
     writeConfig(t, prConfig, toMainConfig(prConfig), toMainConfig(prConfig, 'sps/main/${node_version%%.*}/$TASK_NAME'));
   } else if (t === 'pr-general') {

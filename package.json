@@ -61,6 +61,8 @@
     "test:ci:core": "lerna run test:ci --stream --scope=@instana/core",
     "test:ci:google-cloud-run": "lerna run test:ci --stream --scope=@instana/google-cloud-run",
     "test:ci:metrics-util": "lerna run test:ci --stream --scope=@instana/metrics-util",
+    "test:ci:otlp-core": "lerna run test:ci:otlp --stream --scope=@instana/core",
+    "test:ci:otlp-serverless": "lerna run test:ci:otlp --stream --scope=@instana/serverless",
     "test:ci:opentelemetry-exporter": "lerna run test:ci --stream --scope=@instana/opentelemetry-exporter",
     "test:ci:opentelemetry-sampler": "lerna run test:ci --stream --scope=@instana/opentelemetry-sampler",
     "test:ci:serverless": "lerna run test:ci --stream --scope=@instana/serverless",
