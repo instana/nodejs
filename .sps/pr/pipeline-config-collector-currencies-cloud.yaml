@@ -226,6 +226,9 @@ tasks:
           GH_TOKEN="$(get_secret gh-public-token)"
           GIT_COMMIT="$(get_env HEAD_SHA "")"
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -z "$PIPELINE_RUN_URL" ] && [ -n "${PIPELINE_ID:-}" ] && [ -n "${PIPELINE_RUN_ID:-}" ]; then
+            PIPELINE_RUN_URL="https://cloud.ibm.com/devops/pipelines/tekton/${PIPELINE_ID}/runs/${PIPELINE_RUN_ID}"
+          fi
           if [ -n "$GIT_COMMIT" ]; then
             STATUS="success"
             if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
@@ -458,6 +461,9 @@ tasks:
           GH_TOKEN="$(get_secret gh-public-token)"
           GIT_COMMIT="$(get_env HEAD_SHA "")"
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -z "$PIPELINE_RUN_URL" ] && [ -n "${PIPELINE_ID:-}" ] && [ -n "${PIPELINE_RUN_ID:-}" ]; then
+            PIPELINE_RUN_URL="https://cloud.ibm.com/devops/pipelines/tekton/${PIPELINE_ID}/runs/${PIPELINE_RUN_ID}"
+          fi
           if [ -n "$GIT_COMMIT" ]; then
             STATUS="success"
             if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
@@ -685,6 +691,9 @@ tasks:
           GH_TOKEN="$(get_secret gh-public-token)"
           GIT_COMMIT="$(get_env HEAD_SHA "")"
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -z "$PIPELINE_RUN_URL" ] && [ -n "${PIPELINE_ID:-}" ] && [ -n "${PIPELINE_RUN_ID:-}" ]; then
+            PIPELINE_RUN_URL="https://cloud.ibm.com/devops/pipelines/tekton/${PIPELINE_ID}/runs/${PIPELINE_RUN_ID}"
+          fi
           if [ -n "$GIT_COMMIT" ]; then
             STATUS="success"
             if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
@@ -912,6 +921,9 @@ tasks:
           GH_TOKEN="$(get_secret gh-public-token)"
           GIT_COMMIT="$(get_env HEAD_SHA "")"
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -z "$PIPELINE_RUN_URL" ] && [ -n "${PIPELINE_ID:-}" ] && [ -n "${PIPELINE_RUN_ID:-}" ]; then
+            PIPELINE_RUN_URL="https://cloud.ibm.com/devops/pipelines/tekton/${PIPELINE_ID}/runs/${PIPELINE_RUN_ID}"
+          fi
           if [ -n "$GIT_COMMIT" ]; then
             STATUS="success"
             if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
@@ -1139,6 +1151,9 @@ tasks:
           GH_TOKEN="$(get_secret gh-public-token)"
           GIT_COMMIT="$(get_env HEAD_SHA "")"
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -z "$PIPELINE_RUN_URL" ] && [ -n "${PIPELINE_ID:-}" ] && [ -n "${PIPELINE_RUN_ID:-}" ]; then
+            PIPELINE_RUN_URL="https://cloud.ibm.com/devops/pipelines/tekton/${PIPELINE_ID}/runs/${PIPELINE_RUN_ID}"
+          fi
           if [ -n "$GIT_COMMIT" ]; then
             STATUS="success"
             if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
@@ -1366,6 +1381,9 @@ tasks:
           GH_TOKEN="$(get_secret gh-public-token)"
           GIT_COMMIT="$(get_env HEAD_SHA "")"
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -z "$PIPELINE_RUN_URL" ] && [ -n "${PIPELINE_ID:-}" ] && [ -n "${PIPELINE_RUN_ID:-}" ]; then
+            PIPELINE_RUN_URL="https://cloud.ibm.com/devops/pipelines/tekton/${PIPELINE_ID}/runs/${PIPELINE_RUN_ID}"
+          fi
           if [ -n "$GIT_COMMIT" ]; then
             STATUS="success"
             if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
@@ -1611,6 +1629,9 @@ tasks:
           GH_TOKEN="$(get_secret gh-public-token)"
           GIT_COMMIT="$(get_env HEAD_SHA "")"
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -z "$PIPELINE_RUN_URL" ] && [ -n "${PIPELINE_ID:-}" ] && [ -n "${PIPELINE_RUN_ID:-}" ]; then
+            PIPELINE_RUN_URL="https://cloud.ibm.com/devops/pipelines/tekton/${PIPELINE_ID}/runs/${PIPELINE_RUN_ID}"
+          fi
           if [ -n "$GIT_COMMIT" ]; then
             STATUS="success"
             if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
@@ -1839,6 +1860,9 @@ tasks:
           GH_TOKEN="$(get_secret gh-public-token)"
           GIT_COMMIT="$(get_env HEAD_SHA "")"
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -z "$PIPELINE_RUN_URL" ] && [ -n "${PIPELINE_ID:-}" ] && [ -n "${PIPELINE_RUN_ID:-}" ]; then
+            PIPELINE_RUN_URL="https://cloud.ibm.com/devops/pipelines/tekton/${PIPELINE_ID}/runs/${PIPELINE_RUN_ID}"
+          fi
           if [ -n "$GIT_COMMIT" ]; then
             STATUS="success"
             if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
@@ -2067,6 +2091,9 @@ tasks:
           GH_TOKEN="$(get_secret gh-public-token)"
           GIT_COMMIT="$(get_env HEAD_SHA "")"
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -z "$PIPELINE_RUN_URL" ] && [ -n "${PIPELINE_ID:-}" ] && [ -n "${PIPELINE_RUN_ID:-}" ]; then
+            PIPELINE_RUN_URL="https://cloud.ibm.com/devops/pipelines/tekton/${PIPELINE_ID}/runs/${PIPELINE_RUN_ID}"
+          fi
           if [ -n "$GIT_COMMIT" ]; then
             STATUS="success"
             if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
@@ -2299,6 +2326,9 @@ tasks:
           GH_TOKEN="$(get_secret gh-public-token)"
           GIT_COMMIT="$(get_env HEAD_SHA "")"
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -z "$PIPELINE_RUN_URL" ] && [ -n "${PIPELINE_ID:-}" ] && [ -n "${PIPELINE_RUN_ID:-}" ]; then
+            PIPELINE_RUN_URL="https://cloud.ibm.com/devops/pipelines/tekton/${PIPELINE_ID}/runs/${PIPELINE_RUN_ID}"
+          fi
           if [ -n "$GIT_COMMIT" ]; then
             STATUS="success"
             if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
