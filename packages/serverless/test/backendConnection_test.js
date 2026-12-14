@@ -475,6 +475,7 @@ describe('[UNIT] backend connector', () => {
         url: 'https://otlp.example.com:4318/prefix/v1/traces',
         headers: { 'x-api-key': 'k' }
       };
+      config.logger.debug = sinon.spy();
       backendConnector.init({ config });
     });
 
@@ -510,11 +511,18 @@ describe('[UNIT] backend connector', () => {
       expect(httpsRequestStub.getCall(0).args[0].path).to.equal('/prefix/v1/logs');
     });
 
-    it('should send metrics to the url of the target', () => {
+    it('should not send OTLP metrics, serverless does not support them', done => {
       target.url = 'https://otlp.example.com:4318/prefix/v1/metrics';
-      backendConnector.sendMetrics({ data: { resourceMetrics: [] }, target, cb: () => {} });
-
-      expect(httpsRequestStub.getCall(0).args[0].path).to.equal('/prefix/v1/metrics');
+      backendConnector.sendMetrics({
+        data: { resourceMetrics: [] },
+        target,
+        cb: err => {
+          expect(err).to.not.exist;
+          expect(httpsRequestStub.called).to.be.false;
+          expect(httpRequestStub.called).to.be.false;
+          done();
+        }
+      });
     });
 
     it('should use plain http for an http url and default the port', () => {
@@ -598,12 +606,20 @@ describe('[UNIT] backend connector', () => {
       });
     });
 
-    it('should send spans to the serverless acceptor if the target has no url', () => {
+    it('should not send spans if the target has no url, and log a message', done => {
       delete target.url;
-      backendConnector.sendSpans({ spans: payload, target, cb: () => {} });
-
-      expect(httpsRequestStub.getCall(0).args[0].hostname).to.equal('acceptor.example.com');
-      expect(httpsRequestStub.getCall(0).args[0].path).to.equal('/traces');
+      backendConnector.sendSpans({
+        spans: payload,
+        target,
+        cb: err => {
+          expect(err).to.not.exist;
+          expect(httpsRequestStub.called).to.be.false;
+          expect(httpRequestStub.called).to.be.false;
+          expect(config.logger.debug.calledOnce).to.be.true;
+          expect(config.logger.debug.getCall(0).args[0]).to.include('OTEL_EXPORTER_OTLP_TRACES_ENDPOINT');
+          done();
+        }
+      });
     });
 
     it('should send spans to the serverless acceptor if there is no target', () => {
@@ -613,7 +629,32 @@ describe('[UNIT] backend connector', () => {
       expect(httpsRequestStub.getCall(0).args[0].path).to.equal('/traces');
     });
 
-    it('should send logs to the serverless acceptor /logs if there is no target url', () => {
+    it('should not send logs if the target has no url, and log a message', done => {
+      delete target.url;
+      backendConnector.sendLogs({
+        logs: payload,
+        target,
+        cb: err => {
+          expect(err).to.not.exist;
+          expect(httpsRequestStub.called).to.be.false;
+          expect(httpRequestStub.called).to.be.false;
+          expect(config.logger.debug.calledOnce).to.be.true;
+          expect(config.logger.debug.getCall(0).args[0]).to.include('OTEL_EXPORTER_OTLP_LOGS_ENDPOINT');
+          done();
+        }
+      });
+    });
+
+    it('should still send traces if only the logs endpoint is missing', () => {
+      backendConnector.sendSpans({ spans: payload, target, cb: () => {} });
+      delete target.url;
+      backendConnector.sendLogs({ logs: payload, target, cb: () => {} });
+
+      expect(httpsRequestStub.calledOnce).to.be.true;
+      expect(httpsRequestStub.getCall(0).args[0].hostname).to.equal('otlp.example.com');
+    });
+
+    it('should send logs to the serverless acceptor /logs if there is no target at all', () => {
       backendConnector.sendLogs({ logs: payload, cb: () => {} });
 
       const reqOptions = httpsRequestStub.getCall(0).args[0];
