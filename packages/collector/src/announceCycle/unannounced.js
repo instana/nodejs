@@ -83,9 +83,18 @@ const maxRetryDelay = 60 * 1000; // one minute
  */
 
 /**
+ * @typedef {Object} OtlpSignalConfig
+ * @property {string} [endpoint]
+ */
+
+/**
  * @typedef {Object} OtlpConfig
  * @property {boolean} [enabled]
  * @property {number} [port]
+ * @property {string} [endpoint]
+ * @property {OtlpSignalConfig} [traces]
+ * @property {OtlpSignalConfig} [logs]
+ * @property {Record<string, string>} [headers]
  */
 
 /**
@@ -248,12 +257,10 @@ function applyOtlpExporterConfiguration(agentResponse) {
     const otlpConfigFromAgent = /** @type {Record<string, any>} */ (agentResponse.tracing.otlp);
     ensureNestedObjectExists(agentOpts.config, ['tracing', 'otlp']);
 
-    Object.keys(otlpConfigFromAgent).forEach(key => {
-      const value = otlpConfigFromAgent[key];
-      if (value != null) {
-        /** @type {Record<string, any>} */ (agentOpts.config.tracing.otlp)[key] = value;
-      }
-    });
+    Object.assign(
+      /** @type {Record<string, any>} */ (agentOpts.config.tracing.otlp),
+      coreConfig.normalizers.otlp.normalizeExternalConfig(otlpConfigFromAgent)
+    );
   }
 }
 

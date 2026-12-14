@@ -103,17 +103,19 @@ exports.toMilliseconds = function toMilliseconds(value) {
 };
 
 /**
- * @param {{ configPath: string, source: number, value: any, envVarName?: string }} params
+ * @param {{ configPath: string, source: number, value: any, envVarName?: string, sensitive?: boolean }} params
  */
-exports.log = function log({ configPath, source, value, envVarName }) {
+exports.log = function log({ configPath, source, value, envVarName, sensitive = false }) {
   if (source === CONFIG_SOURCES.DEFAULT) {
     return;
   }
 
+  const loggedValue = sensitive ? '<redacted>' : value;
+
   if (source === CONFIG_SOURCES.ENV && envVarName) {
-    logger?.debug(`[config] ${configPath} <- env:${envVarName} = ${JSON.stringify(value)}`);
+    logger?.debug(`[config] ${configPath} <- env:${envVarName} = ${JSON.stringify(loggedValue)}`);
     return;
   }
 
-  logger?.debug(`[config] ${configPath} <- ${SOURCE_LABELS[source]}:${configPath} = ${JSON.stringify(value)}`);
+  logger?.debug(`[config] ${configPath} <- ${SOURCE_LABELS[source]}:${configPath} = ${JSON.stringify(loggedValue)}`);
 };

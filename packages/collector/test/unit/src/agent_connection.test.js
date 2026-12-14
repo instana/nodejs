@@ -343,6 +343,28 @@ describe('agent connection/export endpoints', function () {
       });
     });
 
+    it('should ignore url and headers of the export target and always send to the agent', done => {
+      initAgentConnection();
+      responseQueue.push({ statusCode: 200, body: '' });
+
+      agentConnection.sendSpans({
+        spans: [{ n: 'span', k: 1 }],
+        target: {
+          path: '/v1/traces',
+          port: 4318,
+          url: 'http://otel-collector:4318/v1/traces',
+          headers: { 'x-instana-key': 'secret-key' }
+        },
+        cb: err => {
+          expect(err).to.not.exist;
+          expect(requests).to.have.lengthOf(1);
+          expect(requests[0].options).to.include({ host: '127.0.0.1', port: 4318, path: '/v1/traces' });
+          expect(requests[0].options.headers['x-instana-key']).to.not.exist;
+          done();
+        }
+      });
+    });
+
     it('should use path and port of the export target', done => {
       initAgentConnection();
       responseQueue.push({ statusCode: 200, body: '' });
