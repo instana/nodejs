@@ -265,7 +265,7 @@ tasks:
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "Accept: application/vnd.github+json" \
               -H "Content-Type: application/json" \
-              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Main pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/main/${node_version%%.*}/$TASK_NAME\"}")
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
             CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
             CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
             if [ "$CURL_HTTP" = "201" ]; then
@@ -525,7 +525,7 @@ tasks:
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "Accept: application/vnd.github+json" \
               -H "Content-Type: application/json" \
-              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Main pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/main/${node_version%%.*}/$TASK_NAME\"}")
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
             CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
             CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
             if [ "$CURL_HTTP" = "201" ]; then
@@ -753,7 +753,7 @@ tasks:
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "Accept: application/vnd.github+json" \
               -H "Content-Type: application/json" \
-              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Main pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/main/${node_version%%.*}/$TASK_NAME\"}")
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
             CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
             CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
             if [ "$CURL_HTTP" = "201" ]; then
@@ -972,7 +972,7 @@ tasks:
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "Accept: application/vnd.github+json" \
               -H "Content-Type: application/json" \
-              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Main pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/main/${node_version%%.*}/$TASK_NAME\"}")
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
             CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
             CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
             if [ "$CURL_HTTP" = "201" ]; then
@@ -1232,7 +1232,7 @@ tasks:
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "Accept: application/vnd.github+json" \
               -H "Content-Type: application/json" \
-              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Main pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/main/${node_version%%.*}/$TASK_NAME\"}")
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
             CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
             CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
             if [ "$CURL_HTTP" = "201" ]; then
@@ -1492,7 +1492,7 @@ tasks:
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "Accept: application/vnd.github+json" \
               -H "Content-Type: application/json" \
-              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Main pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/main/${node_version%%.*}/$TASK_NAME\"}")
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
             CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
             CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
             if [ "$CURL_HTTP" = "201" ]; then
@@ -1728,7 +1728,7 @@ tasks:
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "Accept: application/vnd.github+json" \
               -H "Content-Type: application/json" \
-              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Main pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/main/${node_version%%.*}/$TASK_NAME\"}")
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
             CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
             CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
             if [ "$CURL_HTTP" = "201" ]; then
@@ -1982,7 +1982,7 @@ tasks:
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "Accept: application/vnd.github+json" \
               -H "Content-Type: application/json" \
-              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Main pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/main/${node_version%%.*}/$TASK_NAME\"}")
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
             CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
             CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
             if [ "$CURL_HTTP" = "201" ]; then
@@ -2242,7 +2242,7 @@ tasks:
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "Accept: application/vnd.github+json" \
               -H "Content-Type: application/json" \
-              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Main pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/main/${node_version%%.*}/$TASK_NAME\"}")
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
             CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
             CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
             if [ "$CURL_HTTP" = "201" ]; then
@@ -2502,7 +2502,7 @@ tasks:
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "Accept: application/vnd.github+json" \
               -H "Content-Type: application/json" \
-              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Main pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/main/${node_version%%.*}/$TASK_NAME\"}")
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
             CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
             CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
             if [ "$CURL_HTTP" = "201" ]; then
@@ -2762,7 +2762,7 @@ tasks:
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "Accept: application/vnd.github+json" \
               -H "Content-Type: application/json" \
-              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Main pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/main/${node_version%%.*}/$TASK_NAME\"}")
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
             CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
             CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
             if [ "$CURL_HTTP" = "201" ]; then
@@ -3022,7 +3022,7 @@ tasks:
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "Accept: application/vnd.github+json" \
               -H "Content-Type: application/json" \
-              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Main pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/main/${node_version%%.*}/$TASK_NAME\"}")
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
             CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
             CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
             if [ "$CURL_HTTP" = "201" ]; then
@@ -3282,7 +3282,7 @@ tasks:
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "Accept: application/vnd.github+json" \
               -H "Content-Type: application/json" \
-              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Main pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/main/${node_version%%.*}/$TASK_NAME\"}")
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
             CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
             CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
             if [ "$CURL_HTTP" = "201" ]; then
@@ -3472,7 +3472,7 @@ tasks:
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "Accept: application/vnd.github+json" \
               -H "Content-Type: application/json" \
-              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Main pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/main/${node_version%%.*}/$TASK_NAME\"}")
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
             CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
             CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
             if [ "$CURL_HTTP" = "201" ]; then
