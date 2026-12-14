@@ -8,7 +8,7 @@
  * Feature spec: native add-ons (event-loop-stats, gcstats.js) must load on every supported system and Node.js version.
  *
  * A spec only describes the feature. Which systems exist, how containers are hardened and how results are reported is
- * the business of the runner (bin/system-matrix-test/run.js).
+ * the business of the runner (tests/system-matrix/run.js).
  *
  *  - name, title (tab in the report), description
  *  - systems   ids or tags from systems.js, empty means all systems

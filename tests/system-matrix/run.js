@@ -9,10 +9,10 @@
  * Which Node.js versions are covered is decided by the systems. The runner knows nothing about a feature, everything
  * feature specific lives in specs/<name>/spec.js.
  *
- *   node bin/system-matrix-test/run.js                # every spec, on every system, one after the other
- *   node bin/system-matrix-test/run.js --list
- *   node bin/system-matrix-test/run.js <spec> [--system <id|tag>,...] [--branch <ref>] [--keep] [--no-open]
- *   node bin/system-matrix-test/run.js <spec> --local
+ *   node tests/system-matrix/run.js                # every spec, on every system, one after the other
+ *   node tests/system-matrix/run.js --list
+ *   node tests/system-matrix/run.js <spec> [--system <id|tag>,...] [--branch <ref>] [--keep] [--no-open]
+ *   node tests/system-matrix/run.js <spec> --local
  *
  * With --branch the packages are taken from that git ref (a temporary worktree) instead of the working tree. A plain
  * branch name resolves to `origin/<name>` if that exists, so `--branch main` means the remote main. The spec and its

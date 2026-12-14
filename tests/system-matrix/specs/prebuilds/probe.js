@@ -41,6 +41,8 @@ gc.init();
 
 function libc() {
   try {
+    // Resolved from the staged install (dependency of @instana/shared-metrics), not from the repo root.
+    // eslint-disable-next-line import/no-extraneous-dependencies
     return require('detect-libc').familySync() || 'unknown';
   } catch (e) {
     return 'unknown';
