@@ -24,8 +24,10 @@
     "serverless-offline": "^14.8.2"
   },
   "overrides": {
+    "cross-spawn": "^7.1.2",
     "@hapi/content": "6.0.3",
     "undici": "6.29.1",
-    "velocityjs": "2.1.7"
+    "velocityjs": "2.1.7",
+    "ws": "^8.23.2"
   }
 }
