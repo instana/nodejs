@@ -246,6 +246,9 @@ tasks:
 
           # ── Post tekton/devsecops commit status to GitHub ────────────────────────────
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -z "$PIPELINE_RUN_URL" ] && [ -n "${PIPELINE_ID:-}" ] && [ -n "${PIPELINE_RUN_ID:-}" ]; then
+            PIPELINE_RUN_URL="https://cloud.ibm.com/devops/pipelines/tekton/${PIPELINE_ID}/runs/${PIPELINE_RUN_ID}"
+          fi
           node_version="${node_version:-$(get_env node-version "$(get_env NODE_VERSION "")")}"
           if [ "$FINAL_EXIT" -eq 0 ]; then
             DEVSECOPS_STATE="success"

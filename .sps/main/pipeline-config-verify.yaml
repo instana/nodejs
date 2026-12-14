@@ -48,6 +48,9 @@ tasks:
           GH_TOKEN="$(get_secret gh-public-token)"
           GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -z "$PIPELINE_RUN_URL" ] && [ -n "${PIPELINE_ID:-}" ] && [ -n "${PIPELINE_RUN_ID:-}" ]; then
+            PIPELINE_RUN_URL="https://cloud.ibm.com/devops/pipelines/tekton/${PIPELINE_ID}/runs/${PIPELINE_RUN_ID}"
+          fi
           REPO="instana/nodejs"
 
           if [ -z "$GH_TOKEN" ] || [ -z "$GIT_COMMIT" ]; then
