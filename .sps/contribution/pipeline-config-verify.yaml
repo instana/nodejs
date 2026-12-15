@@ -47,6 +47,7 @@ tasks:
 
           GH_TOKEN="$(get_secret gh-public-token)"
           GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
+          if [ -z "$GIT_COMMIT" ]; then GIT_COMMIT="$(load_repo app-repo commit 2>/dev/null || true)"; fi
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
           REPO="instana/nodejs"
 
@@ -83,7 +84,7 @@ tasks:
             rm -f "$accfile" "$pagefile"
           }
 
-          # ── Phase 1: wait until all expected sps/main/* checks are registered ───────
+          # ── Phase 1: wait until all expected sps/contribution/* checks are registered ───────
           echo "Waiting for all 94 expected checks to be registered on commit $GIT_COMMIT..."
           MAX_WAIT=7200
           POLL_INTERVAL=60
@@ -91,7 +92,7 @@ tasks:
           EXPECTED_CHECKS=94
           while true; do
             STATUSES=$(fetch_statuses)
-            REGISTERED=$(echo "$STATUSES" | python3 -c "import sys,json; d=json.load(sys.stdin); print(len(set(r['context'] for r in d if r['context'].startswith('sps/main/'))))")
+            REGISTERED=$(echo "$STATUSES" | python3 -c "import sys,json; d=json.load(sys.stdin); print(len(set(r['context'] for r in d if r['context'].startswith('sps/contribution/'))))")
             echo "  $REGISTERED / $EXPECTED_CHECKS checks registered (${ELAPSED}s elapsed)"
             if [ "$REGISTERED" -ge "$EXPECTED_CHECKS" ]; then
               echo "All expected checks are now registered."
@@ -106,13 +107,13 @@ tasks:
           done
 
           # ── Phase 2: poll until all checks complete ──────────────────────────────────
-          echo "Polling until all sps/main/* and security checks complete..."
+          echo "Polling until all sps/contribution/* and security checks complete..."
           while true; do
             STATUSES=$(fetch_statuses)
             PENDING=$(echo "$STATUSES" | python3 -c "import sys,json; d=json.load(sys.stdin); seen=set(); pending=0
           for r in d:
               c=r['context']
-              if not c.startswith('sps/main/') and not c.startswith('tekton/code-build/'): continue
+              if not c.startswith('sps/contribution/') and not c.startswith('tekton/code-build/'): continue
               if c in seen: continue
               seen.add(c)
               if r['state'] == 'pending': pending+=1
@@ -137,43 +138,39 @@ tasks:
           FAILED_CHECKS=$(echo "$STATUSES" | python3 -c "import sys,json; d=json.load(sys.stdin); seen=set(); failed=[]
           for r in d:
               c=r['context']
-              if not c.startswith('sps/main/'): continue
+              if not c.startswith('sps/contribution/'): continue
               if c in seen: continue
               seen.add(c)
               if r['state'] == 'failure': failed.append(c)
           print('\n'.join(failed))")
           FINAL_EXIT=0
           if [ -n "$FAILED_CHECKS" ]; then
-            echo "❌ The following main pipeline checks failed:"
+            echo "❌ The following contribution pipeline checks failed:"
             echo "$FAILED_CHECKS" | sed 's/^/  /'
             FINAL_EXIT=1
           else
-            echo "✅ All sps/main/* checks passed"
+            echo "✅ All sps/contribution/* checks passed"
           fi
 
           # ── Post tekton/devsecops commit status to GitHub ────────────────────────────
           node_version="${node_version:-$(get_env node-version "$(get_env NODE_VERSION "")")}"
           if [ "$FINAL_EXIT" -eq 0 ]; then
             DEVSECOPS_STATE="success"
-            DEVSECOPS_DESC="All main pipeline checks passed"
+            DEVSECOPS_DESC="All contribution pipeline checks passed"
           else
             DEVSECOPS_STATE="failure"
-            DEVSECOPS_DESC="One or more main pipeline checks failed"
+            DEVSECOPS_DESC="One or more contribution pipeline checks failed"
           fi
-          echo "Posting tekton/devsecops status: $DEVSECOPS_STATE"
-          CURL_RESPONSE=$(curl -s -w "\n%{http_code}" \
-            -X POST "https://api.github.com/repos/$REPO/statuses/$GIT_COMMIT" \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            -H "Content-Type: application/json" \
-            -d "{\"state\":\"$DEVSECOPS_STATE\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"$DEVSECOPS_DESC\",\"context\":\"tekton/devsecops\"}")
-          CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
-          CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
-          if [ "$CURL_HTTP" = "201" ]; then
-            echo "tekton/devsecops status posted: $DEVSECOPS_STATE"
-          else
-            echo "WARNING: Failed to post tekton/devsecops status (non-fatal). HTTP $CURL_HTTP: $CURL_BODY"
-          fi
+          echo "Posting unit test status: $DEVSECOPS_STATE"
+          for CONTEXT in tekton/code-unit-tests tekton/pr-code-checks/code-unit-tests tekton/pr-code-checks-verify/code-unit-tests; do
+            HTTP=$(curl -s -o /dev/null -w "%{http_code}" \
+              -X POST "https://api.github.com/repos/$REPO/statuses/$GIT_COMMIT" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -d "{\"state\":\"$DEVSECOPS_STATE\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"$DEVSECOPS_DESC\",\"context\":\"$CONTEXT\"}")
+            echo "Reported $CONTEXT as $DEVSECOPS_STATE (HTTP $HTTP)."
+          done
 
           exit $FINAL_EXIT
       - name: sign-artifact

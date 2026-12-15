@@ -2214,6 +2214,28 @@ function generateOne(t) {
       'exit $FINAL_EXIT'
     ].join('\n');
 
+    // Same aggregation as the main verify, but over the sps/contribution/* statuses. The result is reported as the
+    // unit test checks that a fork PR requires, because the PR pipelines do not run for forks.
+    const contributionVerifyScript = [
+      ...mainVerifyScriptLines.flatMap(line => {
+        const replaced = line.replace(/sps\/main\//g, 'sps/contribution/').replace(/main pipeline/g, 'contribution pipeline').replace('Posting tekton/devsecops status', 'Posting unit test status');
+        if (!line.startsWith('GIT_COMMIT=')) return [replaced];
+        // the verify stage may not see commit-id; fall back to the commit of the cloned app repo
+        return [replaced, 'if [ -z "$GIT_COMMIT" ]; then GIT_COMMIT="$(load_repo app-repo commit 2>/dev/null || true)"; fi'];
+      }),
+      'for CONTEXT in tekton/code-unit-tests tekton/pr-code-checks/code-unit-tests tekton/pr-code-checks-verify/code-unit-tests; do',
+      '  HTTP=$(curl -s -o /dev/null -w "%{http_code}" \\',
+      '    -X POST "https://api.github.com/repos/$REPO/statuses/$GIT_COMMIT" \\',
+      '    -H "Authorization: Bearer $GH_TOKEN" \\',
+      '    -H "Accept: application/vnd.github+json" \\',
+      '    -H "Content-Type: application/json" \\',
+      '    -d "{\\"state\\":\\"$DEVSECOPS_STATE\\",\\"target_url\\":\\"$PIPELINE_RUN_URL\\",\\"description\\":\\"$DEVSECOPS_DESC\\",\\"context\\":\\"$CONTEXT\\"}")',
+      '  echo "Reported $CONTEXT as $DEVSECOPS_STATE (HTTP $HTTP)."',
+      'done',
+      '',
+      'exit $FINAL_EXIT'
+    ].join('\n');
+
     const mainVerifyConfig = {
       version: '2',
       tasks: {
@@ -2269,7 +2291,7 @@ function generateOne(t) {
       const contributionVerifyConfig = toContributionConfig(mainVerifyConfig);
       contributionVerifyConfig.tasks['code-build-verify'].steps = contributionVerifyConfig.tasks[
         'code-build-verify'
-      ].steps.map(s => (s.name === 'unit-test' ? { ...s, script: manualVerifyScript } : s));
+      ].steps.map(s => (s.name === 'unit-test' ? { ...s, script: contributionVerifyScript } : s));
       fs.mkdirSync(path.join(spsDir, 'contribution'), { recursive: true });
       const contributionPath = path.join(spsDir, 'contribution', 'pipeline-config-verify.yaml');
       fs.writeFileSync(
