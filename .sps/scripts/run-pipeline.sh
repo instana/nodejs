@@ -5,7 +5,7 @@
 #
 # Usage:
 #   .sps/scripts/run-pipeline.sh [--branch <branch>] [--node-version <version>] \
-#       [--trigger <name>] [--esm true] [--dry-run] [--list]
+#       [--trigger <name>] [--contribution] [--esm true] [--dry-run] [--list]
 #   .sps/scripts/run-pipeline.sh [--branch <branch>] --release [--delay <minutes>] [--dry-run]
 #
 # Options:
@@ -14,8 +14,12 @@
 #                   Can also be comma-separated (e.g. 18,20,22).
 #                   Defaults to the version in .nvmrc if omitted.
 #   --trigger       Trigger name suffix (e.g. "collector-currencies-async").
-#                   The script looks for a trigger called "manual-<name>".
+#                   The script looks for a trigger called "manual-<name>"
+#                   (or "contribution-<name>" together with --contribution).
 #                   Without it, ALL manual triggers are run.
+#   --contribution  Run the contribution triggers (fork PRs, incl. security checks)
+#                   instead of the manual ones. Contribution triggers are never
+#                   part of the default "all manual triggers" selection.
 #   --esm           Set to "true" to run tests with RUN_ESM=true
 #   --release       Fire all release steps (see RELEASE_STEPS below) sequentially
 #                   with a delay between each. Prompts interactively for delay and
@@ -48,6 +52,7 @@ RELEASE_STEPS=(
 )
 
 TRIGGER_SUFFIX=""
+CONTRIBUTION=false
 BRANCH=""
 NODE_VERSION=""
 ESM=""
@@ -59,6 +64,7 @@ LIST=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --trigger)       TRIGGER_SUFFIX="$2"; shift 2 ;;
+    --contribution)  CONTRIBUTION=true;   shift   ;;
     --branch)        BRANCH="$2";         shift 2 ;;
     --node-version)  NODE_VERSION="$2";   shift 2 ;;
     --esm)           ESM="$2";            shift 2 ;;
@@ -68,7 +74,7 @@ while [[ $# -gt 0 ]]; do
     --list)          LIST=true;           shift   ;;
     *)
       echo "Unknown option: $1"
-      echo "Usage: $0 [--branch <branch>] [--node-version <version>] [--trigger <name>] [--esm true] [--dry-run]"
+      echo "Usage: $0 [--branch <branch>] [--node-version <version>] [--trigger <name>] [--contribution] [--esm true] [--dry-run]"
       echo "       $0 [--branch <branch>] --release [--delay <minutes>] [--dry-run]"
       exit 1
       ;;
@@ -228,7 +234,7 @@ if [[ "$RELEASE" == "true" ]]; then
   echo ""
 
   MANUAL_TRIGGERS=$(echo "$TRIGGERS_RESP" | \
-    jq -r '.triggers[]? | select(.type=="manual" and (.name | startswith("manual-dep-") | not)) | .name' | sort)
+    jq -r '.triggers[]? | select(.type=="manual" and (.name | startswith("manual-dep-") | not) and (.name | startswith("contribution-") | not)) | .name' | sort)
 
   FIRST=true
   STARTED=0
@@ -282,15 +288,24 @@ else
   echo "No --node-version specified; using version from .nvmrc: ${NVMRC_VERSION}"
 fi
 
+if [[ "$CONTRIBUTION" == "true" ]]; then
+  TRIGGER_PREFIX="contribution-"
+else
+  TRIGGER_PREFIX="manual-"
+fi
+
 if [[ -n "$TRIGGER_SUFFIX" ]]; then
-  if [[ "$TRIGGER_SUFFIX" == manual-* ]]; then
+  if [[ "$TRIGGER_SUFFIX" == ${TRIGGER_PREFIX}* ]]; then
     MANUAL_TRIGGERS="$TRIGGER_SUFFIX"
   else
-    MANUAL_TRIGGERS="manual-${TRIGGER_SUFFIX}"
+    MANUAL_TRIGGERS="${TRIGGER_PREFIX}${TRIGGER_SUFFIX}"
   fi
+elif [[ "$CONTRIBUTION" == "true" ]]; then
+  MANUAL_TRIGGERS=$(echo "$TRIGGERS_RESP" | \
+    jq -r '.triggers[]? | select(.type=="manual" and (.name | startswith("contribution-"))) | .name' | sort)
 else
   MANUAL_TRIGGERS=$(echo "$TRIGGERS_RESP" | \
-    jq -r '.triggers[]? | select(.type=="manual" and (.name | startswith("manual-dep-") | not)) | .name' | sort)
+    jq -r '.triggers[]? | select(.type=="manual" and (.name | startswith("manual-dep-") | not) and (.name | startswith("contribution-") | not)) | .name' | sort)
 fi
 
 TOTAL_TRIGGERS=$(echo "$MANUAL_TRIGGERS" | grep -c . || true)

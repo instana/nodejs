@@ -21,9 +21,9 @@ const whatArg = process.argv.find(a => a.startsWith('--what='));
 const nodeArg = process.argv.find(a => a.startsWith('--node-version='));
 const modeArg = process.argv.find(a => a.startsWith('--mode='));
 
-const MODE = modeArg ? modeArg.split('=')[1] : 'all'; // 'all' | 'pr' | 'main' | 'manual'
-if (!['all', 'pr', 'main', 'manual'].includes(MODE)) {
-  console.error(`Unknown --mode: ${MODE}. Use 'all', 'pr', 'main' or 'manual'.`);
+const MODE = modeArg ? modeArg.split('=')[1] : 'all'; // 'all' | 'pr' | 'main' | 'manual' | 'contribution'
+if (!['all', 'pr', 'main', 'manual', 'contribution'].includes(MODE)) {
+  console.error(`Unknown --mode: ${MODE}. Use 'all', 'pr', 'main', 'manual' or 'contribution'.`);
   process.exit(1);
 }
 
@@ -43,6 +43,8 @@ const ALL_SIMPLE_TARGETS = [
 const ALL_TARGETS = ['default', ...ALL_CURRENCY_GROUPS, ...ALL_SIMPLE_TARGETS];
 
 // 'manual' folder is identical to 'main' (ci-listener, code-build tasks)
+// 'contribution' folder is identical to 'manual', but with the security checks (code-checks) enabled.
+// It is used to run fork PRs (see .sps/scripts/run-fork-pr.sh), because PR triggers do not run for forks.
 
 const TARGET = whatArg ? whatArg.split('=')[1] : null;
 const NODE_IMAGE = 'mirror.gcr.io/library/node:24';
@@ -1229,6 +1231,13 @@ function annotateYaml(output) {
   return output.replace(/^(  code-checks:)\n(\s+when: false)$/m, `${CODE_CHECKS_SKIPPED_COMMENT}\n$1\n$2`);
 }
 
+// Same as the given config, but without the skipped 'code-checks' task, so that the security checks run.
+function toContributionConfig(config) {
+  const contribution = JSON.parse(JSON.stringify(config));
+  if (contribution.tasks) delete contribution.tasks['code-checks'];
+  return contribution;
+}
+
 function writeConfig(name, prConfig, mainConfig, manualConfig) {
   function write(filePath, config) {
     const outDir = path.dirname(filePath);
@@ -1244,6 +1253,11 @@ function writeConfig(name, prConfig, mainConfig, manualConfig) {
   if (MODE === 'all' || MODE === 'main') write(path.join(spsDir, 'main', `pipeline-config-${name}.yaml`), mainConfig);
   if (MODE === 'all' || MODE === 'manual')
     write(path.join(spsDir, 'manual', `pipeline-config-${name}.yaml`), manualConfig ?? mainConfig);
+  if (MODE === 'all' || MODE === 'contribution')
+    write(
+      path.join(spsDir, 'contribution', `pipeline-config-${name}.yaml`),
+      toContributionConfig(manualConfig ?? mainConfig)
+    );
 }
 
 function writeDefaultConfig(prConfig, mainConfig, mainOnlyConfig) {
@@ -1259,6 +1273,11 @@ function writeDefaultConfig(prConfig, mainConfig, mainOnlyConfig) {
     write(path.join(spsDir, 'main', 'pipeline-config.yaml'), mainOnlyConfig ?? mainConfig);
   if (MODE === 'all' || MODE === 'manual')
     write(path.join(spsDir, 'manual', 'pipeline-config.yaml'), mainOnlyConfig ?? mainConfig);
+  if (MODE === 'all' || MODE === 'contribution')
+    write(
+      path.join(spsDir, 'contribution', 'pipeline-config.yaml'),
+      toContributionConfig(mainOnlyConfig ?? mainConfig)
+    );
   if (MODE === 'all') write(path.join(spsDir, 'pipeline-config.yaml'), toPrConfig(prConfig));
 }
 
@@ -2172,6 +2191,19 @@ function generateOne(t) {
       const manualPath = path.join(spsDir, 'manual', 'pipeline-config-verify.yaml');
       fs.writeFileSync(manualPath, manualOutput);
       console.log(`Written: ${manualPath}`);
+    }
+    if (MODE === 'all' || MODE === 'contribution') {
+      const contributionVerifyConfig = toContributionConfig(mainVerifyConfig);
+      contributionVerifyConfig.tasks['code-build-verify'].steps = contributionVerifyConfig.tasks[
+        'code-build-verify'
+      ].steps.map(s => (s.name === 'unit-test' ? { ...s, script: manualVerifyScript } : s));
+      fs.mkdirSync(path.join(spsDir, 'contribution'), { recursive: true });
+      const contributionPath = path.join(spsDir, 'contribution', 'pipeline-config-verify.yaml');
+      fs.writeFileSync(
+        contributionPath,
+        yaml.dump(contributionVerifyConfig, { lineWidth: -1, quotingType: "'", forceQuotes: false })
+      );
+      console.log(`Written: ${contributionPath}`);
     }
   } else if (t === 'upload-currency-report') {
     const mainConfig = {

@@ -1,0 +1,3488 @@
+version: '2'
+tasks:
+  code-build:
+    runtimeClassName: large
+    steps:
+      - name: unit-test
+        when: 'false'
+      - name: sign-artifact
+        when: 'false'
+      - name: build-artifact
+        when: 'false'
+      - name: scan-artifact
+        when: 'false'
+  code-pr-finish:
+    when: 'false'
+  code-ci-finish:
+    when: 'false'
+  deploy-checks:
+    when: false
+  deploy-release:
+    when: false
+  code-build-collector-messaging-kafka-javascript:
+    from: code-build
+    displayName: '@confluentinc/kafka-javascript'
+    runtimeClassName: large
+    include:
+      - dind
+    steps:
+      - name: unit-test
+        displayName: '@confluentinc/kafka-javascript'
+        image: mirror.gcr.io/library/node:24
+        include:
+          - docker-socket
+        script: |-
+          #!/usr/bin/env bash
+          set -eo pipefail
+
+          node_version="${node_version:-$(get_env node-version "$(get_env NODE_VERSION "")")}"
+          REPO_DIR="$WORKSPACE/$(load_repo app-repo path)"
+          cd "$REPO_DIR"
+
+          # install docker client
+          CODENAME=$(. /etc/os-release; echo "$VERSION_CODENAME")
+          ARCH=$(dpkg --print-architecture)
+          apt-get update -qq && apt-get install -y -qq ca-certificates curl gnupg netcat-openbsd socat
+          install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+          chmod a+r /etc/apt/keyrings/docker.gpg
+          echo "deb [arch=${ARCH} signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/debian ${CODENAME} stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
+          apt-get update -qq && apt-get install -y -qq docker-ce-cli
+          timeout 30 bash -c 'until [ -S /var/run/docker.sock ]; do sleep 1; done'
+
+          docker_pull_retry() {
+            local img="$1"
+            local platform="${2:-}"
+            local platform_flag=""
+            [ -n "$platform" ] && platform_flag="--platform $platform"
+            for i in {1..3}; do
+              docker pull $platform_flag "$img" && break || {
+                if [ "$i" -eq 3 ]; then
+                  echo "ERROR: Failed to pull $img after 3 attempts"
+                  exit 1
+                fi
+                echo "Pull failed for $img, retrying in 5s (attempt $i/3)..."
+                sleep 5
+              }
+            done
+          }
+
+          # start network-filter sidecar
+          FILTER_CTR="network-filter-collector-messaging-kafka-javascript-$$"
+          cleanup() {
+            docker rm -f "$FILTER_CTR" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ALLOWED_DOMAINS="registry.npmjs.org,registry.npmjs.com,npmjs.org,npmjs.com,raw.githubusercontent.com,github.com,api.github.com,objects.githubusercontent.com,release-assets.githubusercontent.com,nodejs.org,iam.cloud.ibm.com,s3.eu-de.cloud-object-storage.appdomain.cloud,binaries.prisma.sh,cdn.sheetjs.com"
+
+          docker_pull_retry "mirror.gcr.io/monadicalsas/network-filter:v0.3.0"
+          docker run --detach --name "$FILTER_CTR" \
+            --cap-add NET_ADMIN \
+            --env ALLOWED_DOMAINS="$ALLOWED_DOMAINS" \
+            mirror.gcr.io/monadicalsas/network-filter:v0.3.0
+
+          elapsed=0
+          until docker logs "$FILTER_CTR" 2>&1 | grep -qi "iptables"; do
+            elapsed=$((elapsed + 1))
+            if [ "$elapsed" -ge 30 ]; then
+              echo "ERROR: network-filter did not become ready within 30s"
+              docker logs "$FILTER_CTR" 2>&1 || true
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "network-filter ready after ${elapsed}s"
+
+          # build socat-fwd image (needed to forward ports into FILTER_CTR netns)
+          docker_pull_retry "mirror.gcr.io/library/alpine:3"
+          docker build -t socat-fwd - <<'DOCKERFILE'
+          FROM mirror.gcr.io/library/alpine:3
+          RUN apk add --no-cache socat netcat-openbsd
+          ENTRYPOINT ["socat"]
+          DOCKERFILE
+
+          # create isolated network
+          docker network create --internal offline-net
+          docker network connect offline-net "$FILTER_CTR"
+
+          NODE_MAJOR="${node_version%%.*}"
+          NODE_IMAGE="mirror.gcr.io/library/node:${NODE_MAJOR:-24}"
+          docker_pull_retry "$NODE_IMAGE"
+
+          echo "Running npm install & test folder setup inside filtered container..."
+          docker run --rm \
+            --network "container:${FILTER_CTR}" \
+            --volume "$REPO_DIR:/work" \
+            --workdir /work \
+            "$NODE_IMAGE" \
+            bash -c "bash bin/install-npm.sh && npm install --loglevel warn --ignore-scripts && node bin/create-version-test-folders.js"
+
+          # start zookeeper
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-zookeeper:7.9.4"
+          docker run -d --network offline-net --name zookeeper \
+            -e ZOOKEEPER_CLIENT_PORT="2181" \
+            "mirror.gcr.io/confluentinc/cp-zookeeper:7.9.4"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' zookeeper)
+          socat TCP-LISTEN:2181,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:2181 &
+          socat TCP6-LISTEN:2181,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:2181 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-zookeeper-2181-$$" \
+              socat-fwd \
+              TCP-LISTEN:2181,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:2181
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 2181 2>/dev/null; do sleep 1; done'
+          fi
+          timeout 60 bash -c \
+            'until nc -z 127.0.0.1 2181 2>/dev/null; do sleep 2; done'
+
+          # start kafka
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          docker run -d --network offline-net --name kafka \
+            -e KAFKA_BROKER_ID="1" \
+            -e KAFKA_ZOOKEEPER_CONNECT="zookeeper:2181" \
+            -e KAFKA_ADVERTISED_LISTENERS="PLAINTEXT://127.0.0.1:29092,EXTERNAL://127.0.0.1:9092" \
+            -e KAFKA_LISTENERS="EXTERNAL://:9092,PLAINTEXT://:29092" \
+            -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR="1" \
+            -e KAFKA_DEFAULT_REPLICATION_FACTOR="1" \
+            -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP="PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,EXTERNAL:PLAINTEXT" \
+            "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' kafka)
+          socat TCP-LISTEN:9092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:9092 &
+          socat TCP6-LISTEN:9092,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:9092 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-kafka-9092-$$" \
+              socat-fwd \
+              TCP-LISTEN:9092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:9092
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 9092 2>/dev/null; do sleep 1; done'
+          fi
+          socat TCP-LISTEN:29092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:29092 &
+          socat TCP6-LISTEN:29092,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:29092 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-kafka-29092-$$" \
+              socat-fwd \
+              TCP-LISTEN:29092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:29092
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 29092 2>/dev/null; do sleep 1; done'
+          fi
+          timeout 120 bash -c \
+            'until nc -z 127.0.0.1 9092 2>/dev/null; do sleep 3; done'
+
+          # start kafka-topics
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          docker run -d --network offline-net --name kafka-topics \
+            --entrypoint "/bin/bash" \
+            "mirror.gcr.io/confluentinc/cp-kafka:7.9.4" "-lc" "kafka_server=\"0.0.0.0:9092\"; kafka_topics=\"test test-topic test-batch-topic rdkafka-topic confluent-kafka-topic platformatic-kafka-topic\"; until kafka-topics --bootstrap-server \"$kafka_server\" --list >/dev/null 2>&1; do echo 'waiting for Kafka...'; sleep 2; done; for t in $kafka_topics; do kafka-topics --bootstrap-server \"$kafka_server\" --create --if-not-exists --topic \"$t\"; done; echo 'All topics created.'"
+          sleep 120
+
+          # collect test files
+          TEST_FILES=$(cd packages/collector && find \
+            test/integration/currencies/messaging/@confluentinc/kafka-javascript \
+            -name '*.test.js' \
+            -not -path '*/node_modules/*' \
+            | sort | tr '\n' ' ')
+
+          if [ -z "$TEST_FILES" ]; then
+            echo 'WARNING: No test files found for @confluentinc/kafka-javascript — skipping.'
+            exit 0
+          fi
+
+          RUN_ESM="$(get_env RUN_ESM "")"
+          retry=1
+          while [ $retry -le 2 ]; do
+            LAST_EXIT=0
+            docker run --rm \
+              --network "container:${FILTER_CTR}" \
+              --volume "$REPO_DIR:/work" \
+              --workdir /work \
+              --env CI=true \
+              --env RUN_ESM="$RUN_ESM" \
+              --env TEST_FILES="$TEST_FILES" \
+              "$NODE_IMAGE" \
+              npm run coverage-ci --npm_command="test:ci:collector" --report_dir="collector-messaging-kafka-javascript" || LAST_EXIT=$?
+            if [ $LAST_EXIT -eq 0 ]; then
+              break
+            fi
+            echo "Attempt $retry failed with exit code $LAST_EXIT — retrying..."
+            retry=$((retry + 1))
+          done
+          # Cleanup filter container so host has direct connectivity for uploads
+          cleanup
+          trap - EXIT
+
+
+          # upload executed test files + lcov coverage report to COS
+          COS_API_KEY="$(get_secret ibm-object-storage-api-key)"
+          GIT_COMMIT="$(get_env commit-id "")"
+          if [ -n "$COS_API_KEY" ] && [ -n "$GIT_COMMIT" ]; then
+            IAM_TOKEN=$(curl -sf -X POST "https://iam.cloud.ibm.com/identity/token" \
+              -H "Content-Type: application/x-www-form-urlencoded" \
+              -d "grant_type=urn:ibm:params:oauth:grant-type:apikey&apikey=$COS_API_KEY" \
+              | grep -o '"access_token":"[^"]*"' | sed 's/"access_token":"//;s/"//')
+            curl -sf -X PUT \
+              "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/collector-messaging-kafka-javascript.txt" \
+              -H "Authorization: Bearer $IAM_TOKEN" \
+              -H "Content-Type: text/plain" \
+              --data-binary "$(echo "$TEST_FILES" | tr ' ' '\n' | sort)" \
+              && echo "Uploaded test list for collector-messaging-kafka-javascript → test-results/$GIT_COMMIT/collector-messaging-kafka-javascript.txt" \
+              || echo "WARNING: Failed to upload test list for collector-messaging-kafka-javascript (non-fatal)"
+            NODE_MAJOR="${node_version%%.*}"
+            if [ "$NODE_MAJOR" != "24" ]; then
+              echo "Skip: lcov upload — not the development node major version ($NODE_MAJOR != 24)"
+            else
+              LCOV_FILE="coverage/collector-messaging-kafka-javascript/lcov.info"
+              if [ -f "$LCOV_FILE" ]; then
+                curl -sf -X PUT \
+                  "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/coverage/collector-messaging-kafka-javascript/lcov.info" \
+                  -H "Authorization: Bearer $IAM_TOKEN" \
+                  -H "Content-Type: text/plain" \
+                  --data-binary @"$LCOV_FILE" \
+                  && echo "Uploaded lcov for collector-messaging-kafka-javascript → test-results/$GIT_COMMIT/coverage/collector-messaging-kafka-javascript/lcov.info" \
+                  || echo "WARNING: Failed to upload lcov for collector-messaging-kafka-javascript (non-fatal)"
+              else
+                echo "WARNING: lcov not found at $LCOV_FILE — skipping lcov upload"
+              fi
+            fi
+          else
+            echo "WARNING: COS credentials or git commit unavailable — skipping uploads"
+          fi
+
+
+          # report commit status to GitHub
+          GH_TOKEN="$(get_secret gh-public-token)"
+          GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
+          PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -n "$GIT_COMMIT" ]; then
+            STATUS="success"
+            if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
+            CURL_RESPONSE=$(curl -s -w "\n%{http_code}" \
+              -X POST "https://api.github.com/repos/instana/nodejs/statuses/$GIT_COMMIT" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
+            CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
+            CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
+            if [ "$CURL_HTTP" = "201" ]; then
+              echo "Commit status set to '$STATUS' for $GIT_COMMIT."
+            else
+              echo "WARNING: Failed to set commit status (non-fatal). HTTP $CURL_HTTP: $CURL_BODY"
+            fi
+          else
+            echo "WARNING: commit-id not set — skipping commit status."
+          fi
+          exit $LAST_EXIT
+      - name: sign-artifact
+        when: 'false'
+      - name: build-artifact
+        when: 'false'
+      - name: scan-artifact
+        when: 'false'
+  code-build-collector-messaging-kafka:
+    from: code-build
+    displayName: '@platformatic/kafka'
+    runtimeClassName: large
+    include:
+      - dind
+    steps:
+      - name: unit-test
+        displayName: '@platformatic/kafka'
+        image: mirror.gcr.io/library/node:24
+        include:
+          - docker-socket
+        script: |-
+          #!/usr/bin/env bash
+          set -eo pipefail
+
+          node_version="${node_version:-$(get_env node-version "$(get_env NODE_VERSION "")")}"
+          REPO_DIR="$WORKSPACE/$(load_repo app-repo path)"
+          cd "$REPO_DIR"
+
+          # install docker client
+          CODENAME=$(. /etc/os-release; echo "$VERSION_CODENAME")
+          ARCH=$(dpkg --print-architecture)
+          apt-get update -qq && apt-get install -y -qq ca-certificates curl gnupg netcat-openbsd socat
+          install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+          chmod a+r /etc/apt/keyrings/docker.gpg
+          echo "deb [arch=${ARCH} signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/debian ${CODENAME} stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
+          apt-get update -qq && apt-get install -y -qq docker-ce-cli
+          timeout 30 bash -c 'until [ -S /var/run/docker.sock ]; do sleep 1; done'
+
+          docker_pull_retry() {
+            local img="$1"
+            local platform="${2:-}"
+            local platform_flag=""
+            [ -n "$platform" ] && platform_flag="--platform $platform"
+            for i in {1..3}; do
+              docker pull $platform_flag "$img" && break || {
+                if [ "$i" -eq 3 ]; then
+                  echo "ERROR: Failed to pull $img after 3 attempts"
+                  exit 1
+                fi
+                echo "Pull failed for $img, retrying in 5s (attempt $i/3)..."
+                sleep 5
+              }
+            done
+          }
+
+          # start network-filter sidecar
+          FILTER_CTR="network-filter-collector-messaging-kafka-$$"
+          cleanup() {
+            docker rm -f "$FILTER_CTR" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ALLOWED_DOMAINS="registry.npmjs.org,registry.npmjs.com,npmjs.org,npmjs.com,raw.githubusercontent.com,github.com,api.github.com,objects.githubusercontent.com,release-assets.githubusercontent.com,nodejs.org,iam.cloud.ibm.com,s3.eu-de.cloud-object-storage.appdomain.cloud,binaries.prisma.sh,cdn.sheetjs.com"
+
+          docker_pull_retry "mirror.gcr.io/monadicalsas/network-filter:v0.3.0"
+          docker run --detach --name "$FILTER_CTR" \
+            --cap-add NET_ADMIN \
+            --env ALLOWED_DOMAINS="$ALLOWED_DOMAINS" \
+            mirror.gcr.io/monadicalsas/network-filter:v0.3.0
+
+          elapsed=0
+          until docker logs "$FILTER_CTR" 2>&1 | grep -qi "iptables"; do
+            elapsed=$((elapsed + 1))
+            if [ "$elapsed" -ge 30 ]; then
+              echo "ERROR: network-filter did not become ready within 30s"
+              docker logs "$FILTER_CTR" 2>&1 || true
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "network-filter ready after ${elapsed}s"
+
+          # build socat-fwd image (needed to forward ports into FILTER_CTR netns)
+          docker_pull_retry "mirror.gcr.io/library/alpine:3"
+          docker build -t socat-fwd - <<'DOCKERFILE'
+          FROM mirror.gcr.io/library/alpine:3
+          RUN apk add --no-cache socat netcat-openbsd
+          ENTRYPOINT ["socat"]
+          DOCKERFILE
+
+          # create isolated network
+          docker network create --internal offline-net
+          docker network connect offline-net "$FILTER_CTR"
+
+          NODE_MAJOR="${node_version%%.*}"
+          NODE_IMAGE="mirror.gcr.io/library/node:${NODE_MAJOR:-24}"
+          docker_pull_retry "$NODE_IMAGE"
+
+          echo "Running npm install & test folder setup inside filtered container..."
+          docker run --rm \
+            --network "container:${FILTER_CTR}" \
+            --volume "$REPO_DIR:/work" \
+            --workdir /work \
+            "$NODE_IMAGE" \
+            bash -c "bash bin/install-npm.sh && npm install --loglevel warn --ignore-scripts && node bin/create-version-test-folders.js"
+
+          # start zookeeper
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-zookeeper:7.9.4"
+          docker run -d --network offline-net --name zookeeper \
+            -e ZOOKEEPER_CLIENT_PORT="2181" \
+            "mirror.gcr.io/confluentinc/cp-zookeeper:7.9.4"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' zookeeper)
+          socat TCP-LISTEN:2181,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:2181 &
+          socat TCP6-LISTEN:2181,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:2181 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-zookeeper-2181-$$" \
+              socat-fwd \
+              TCP-LISTEN:2181,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:2181
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 2181 2>/dev/null; do sleep 1; done'
+          fi
+          timeout 60 bash -c \
+            'until nc -z 127.0.0.1 2181 2>/dev/null; do sleep 2; done'
+
+          # start kafka
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          docker run -d --network offline-net --name kafka \
+            -e KAFKA_BROKER_ID="1" \
+            -e KAFKA_ZOOKEEPER_CONNECT="zookeeper:2181" \
+            -e KAFKA_ADVERTISED_LISTENERS="PLAINTEXT://127.0.0.1:29092,EXTERNAL://127.0.0.1:9092" \
+            -e KAFKA_LISTENERS="EXTERNAL://:9092,PLAINTEXT://:29092" \
+            -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR="1" \
+            -e KAFKA_DEFAULT_REPLICATION_FACTOR="1" \
+            -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP="PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,EXTERNAL:PLAINTEXT" \
+            "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' kafka)
+          socat TCP-LISTEN:9092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:9092 &
+          socat TCP6-LISTEN:9092,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:9092 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-kafka-9092-$$" \
+              socat-fwd \
+              TCP-LISTEN:9092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:9092
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 9092 2>/dev/null; do sleep 1; done'
+          fi
+          socat TCP-LISTEN:29092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:29092 &
+          socat TCP6-LISTEN:29092,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:29092 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-kafka-29092-$$" \
+              socat-fwd \
+              TCP-LISTEN:29092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:29092
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 29092 2>/dev/null; do sleep 1; done'
+          fi
+          timeout 120 bash -c \
+            'until nc -z 127.0.0.1 9092 2>/dev/null; do sleep 3; done'
+
+          # start kafka-topics
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          docker run -d --network offline-net --name kafka-topics \
+            --entrypoint "/bin/bash" \
+            "mirror.gcr.io/confluentinc/cp-kafka:7.9.4" "-lc" "kafka_server=\"0.0.0.0:9092\"; kafka_topics=\"test test-topic test-batch-topic rdkafka-topic confluent-kafka-topic platformatic-kafka-topic\"; until kafka-topics --bootstrap-server \"$kafka_server\" --list >/dev/null 2>&1; do echo 'waiting for Kafka...'; sleep 2; done; for t in $kafka_topics; do kafka-topics --bootstrap-server \"$kafka_server\" --create --if-not-exists --topic \"$t\"; done; echo 'All topics created.'"
+          sleep 120
+
+          # collect test files
+          TEST_FILES=$(cd packages/collector && find \
+            test/integration/currencies/messaging/@platformatic/kafka \
+            -name '*.test.js' \
+            -not -path '*/node_modules/*' \
+            | sort | tr '\n' ' ')
+
+          if [ -z "$TEST_FILES" ]; then
+            echo 'WARNING: No test files found for @platformatic/kafka — skipping.'
+            exit 0
+          fi
+
+          RUN_ESM="$(get_env RUN_ESM "")"
+          retry=1
+          while [ $retry -le 2 ]; do
+            LAST_EXIT=0
+            docker run --rm \
+              --network "container:${FILTER_CTR}" \
+              --volume "$REPO_DIR:/work" \
+              --workdir /work \
+              --env CI=true \
+              --env RUN_ESM="$RUN_ESM" \
+              --env TEST_FILES="$TEST_FILES" \
+              "$NODE_IMAGE" \
+              npm run coverage-ci --npm_command="test:ci:collector" --report_dir="collector-messaging-kafka" || LAST_EXIT=$?
+            if [ $LAST_EXIT -eq 0 ]; then
+              break
+            fi
+            echo "Attempt $retry failed with exit code $LAST_EXIT — retrying..."
+            retry=$((retry + 1))
+          done
+          # Cleanup filter container so host has direct connectivity for uploads
+          cleanup
+          trap - EXIT
+
+
+          # upload executed test files + lcov coverage report to COS
+          COS_API_KEY="$(get_secret ibm-object-storage-api-key)"
+          GIT_COMMIT="$(get_env commit-id "")"
+          if [ -n "$COS_API_KEY" ] && [ -n "$GIT_COMMIT" ]; then
+            IAM_TOKEN=$(curl -sf -X POST "https://iam.cloud.ibm.com/identity/token" \
+              -H "Content-Type: application/x-www-form-urlencoded" \
+              -d "grant_type=urn:ibm:params:oauth:grant-type:apikey&apikey=$COS_API_KEY" \
+              | grep -o '"access_token":"[^"]*"' | sed 's/"access_token":"//;s/"//')
+            curl -sf -X PUT \
+              "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/collector-messaging-kafka.txt" \
+              -H "Authorization: Bearer $IAM_TOKEN" \
+              -H "Content-Type: text/plain" \
+              --data-binary "$(echo "$TEST_FILES" | tr ' ' '\n' | sort)" \
+              && echo "Uploaded test list for collector-messaging-kafka → test-results/$GIT_COMMIT/collector-messaging-kafka.txt" \
+              || echo "WARNING: Failed to upload test list for collector-messaging-kafka (non-fatal)"
+            NODE_MAJOR="${node_version%%.*}"
+            if [ "$NODE_MAJOR" != "24" ]; then
+              echo "Skip: lcov upload — not the development node major version ($NODE_MAJOR != 24)"
+            else
+              LCOV_FILE="coverage/collector-messaging-kafka/lcov.info"
+              if [ -f "$LCOV_FILE" ]; then
+                curl -sf -X PUT \
+                  "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/coverage/collector-messaging-kafka/lcov.info" \
+                  -H "Authorization: Bearer $IAM_TOKEN" \
+                  -H "Content-Type: text/plain" \
+                  --data-binary @"$LCOV_FILE" \
+                  && echo "Uploaded lcov for collector-messaging-kafka → test-results/$GIT_COMMIT/coverage/collector-messaging-kafka/lcov.info" \
+                  || echo "WARNING: Failed to upload lcov for collector-messaging-kafka (non-fatal)"
+              else
+                echo "WARNING: lcov not found at $LCOV_FILE — skipping lcov upload"
+              fi
+            fi
+          else
+            echo "WARNING: COS credentials or git commit unavailable — skipping uploads"
+          fi
+
+
+          # report commit status to GitHub
+          GH_TOKEN="$(get_secret gh-public-token)"
+          GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
+          PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -n "$GIT_COMMIT" ]; then
+            STATUS="success"
+            if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
+            CURL_RESPONSE=$(curl -s -w "\n%{http_code}" \
+              -X POST "https://api.github.com/repos/instana/nodejs/statuses/$GIT_COMMIT" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
+            CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
+            CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
+            if [ "$CURL_HTTP" = "201" ]; then
+              echo "Commit status set to '$STATUS' for $GIT_COMMIT."
+            else
+              echo "WARNING: Failed to set commit status (non-fatal). HTTP $CURL_HTTP: $CURL_BODY"
+            fi
+          else
+            echo "WARNING: commit-id not set — skipping commit status."
+          fi
+          exit $LAST_EXIT
+      - name: sign-artifact
+        when: 'false'
+      - name: build-artifact
+        when: 'false'
+      - name: scan-artifact
+        when: 'false'
+  code-build-collector-messaging-amqplib:
+    from: code-build
+    displayName: amqplib
+    runtimeClassName: large
+    include:
+      - dind
+    steps:
+      - name: unit-test
+        displayName: amqplib
+        image: mirror.gcr.io/library/node:24
+        include:
+          - docker-socket
+        script: |-
+          #!/usr/bin/env bash
+          set -eo pipefail
+
+          node_version="${node_version:-$(get_env node-version "$(get_env NODE_VERSION "")")}"
+          REPO_DIR="$WORKSPACE/$(load_repo app-repo path)"
+          cd "$REPO_DIR"
+
+          # install docker client
+          CODENAME=$(. /etc/os-release; echo "$VERSION_CODENAME")
+          ARCH=$(dpkg --print-architecture)
+          apt-get update -qq && apt-get install -y -qq ca-certificates curl gnupg netcat-openbsd socat
+          install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+          chmod a+r /etc/apt/keyrings/docker.gpg
+          echo "deb [arch=${ARCH} signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/debian ${CODENAME} stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
+          apt-get update -qq && apt-get install -y -qq docker-ce-cli
+          timeout 30 bash -c 'until [ -S /var/run/docker.sock ]; do sleep 1; done'
+
+          docker_pull_retry() {
+            local img="$1"
+            local platform="${2:-}"
+            local platform_flag=""
+            [ -n "$platform" ] && platform_flag="--platform $platform"
+            for i in {1..3}; do
+              docker pull $platform_flag "$img" && break || {
+                if [ "$i" -eq 3 ]; then
+                  echo "ERROR: Failed to pull $img after 3 attempts"
+                  exit 1
+                fi
+                echo "Pull failed for $img, retrying in 5s (attempt $i/3)..."
+                sleep 5
+              }
+            done
+          }
+
+          # start network-filter sidecar
+          FILTER_CTR="network-filter-collector-messaging-amqplib-$$"
+          cleanup() {
+            docker rm -f "$FILTER_CTR" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ALLOWED_DOMAINS="registry.npmjs.org,registry.npmjs.com,npmjs.org,npmjs.com,raw.githubusercontent.com,github.com,api.github.com,objects.githubusercontent.com,release-assets.githubusercontent.com,nodejs.org,iam.cloud.ibm.com,s3.eu-de.cloud-object-storage.appdomain.cloud,binaries.prisma.sh,cdn.sheetjs.com"
+
+          docker_pull_retry "mirror.gcr.io/monadicalsas/network-filter:v0.3.0"
+          docker run --detach --name "$FILTER_CTR" \
+            --cap-add NET_ADMIN \
+            --env ALLOWED_DOMAINS="$ALLOWED_DOMAINS" \
+            mirror.gcr.io/monadicalsas/network-filter:v0.3.0
+
+          elapsed=0
+          until docker logs "$FILTER_CTR" 2>&1 | grep -qi "iptables"; do
+            elapsed=$((elapsed + 1))
+            if [ "$elapsed" -ge 30 ]; then
+              echo "ERROR: network-filter did not become ready within 30s"
+              docker logs "$FILTER_CTR" 2>&1 || true
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "network-filter ready after ${elapsed}s"
+
+          # build socat-fwd image (needed to forward ports into FILTER_CTR netns)
+          docker_pull_retry "mirror.gcr.io/library/alpine:3"
+          docker build -t socat-fwd - <<'DOCKERFILE'
+          FROM mirror.gcr.io/library/alpine:3
+          RUN apk add --no-cache socat netcat-openbsd
+          ENTRYPOINT ["socat"]
+          DOCKERFILE
+
+          # create isolated network
+          docker network create --internal offline-net
+          docker network connect offline-net "$FILTER_CTR"
+
+          NODE_MAJOR="${node_version%%.*}"
+          NODE_IMAGE="mirror.gcr.io/library/node:${NODE_MAJOR:-24}"
+          docker_pull_retry "$NODE_IMAGE"
+
+          echo "Running npm install & test folder setup inside filtered container..."
+          docker run --rm \
+            --network "container:${FILTER_CTR}" \
+            --volume "$REPO_DIR:/work" \
+            --workdir /work \
+            "$NODE_IMAGE" \
+            bash -c "bash bin/install-npm.sh && npm install --loglevel warn --ignore-scripts && node bin/create-version-test-folders.js"
+
+          # start rabbitmq
+          docker_pull_retry "mirror.gcr.io/library/rabbitmq:3.13.0"
+          docker run -d --network offline-net --name rabbitmq \
+            "mirror.gcr.io/library/rabbitmq:3.13.0"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' rabbitmq)
+          socat TCP-LISTEN:5671,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:5671 &
+          socat TCP6-LISTEN:5671,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:5671 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-rabbitmq-5671-$$" \
+              socat-fwd \
+              TCP-LISTEN:5671,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:5671
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 5671 2>/dev/null; do sleep 1; done'
+          fi
+          socat TCP-LISTEN:5672,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:5672 &
+          socat TCP6-LISTEN:5672,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:5672 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-rabbitmq-5672-$$" \
+              socat-fwd \
+              TCP-LISTEN:5672,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:5672
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 5672 2>/dev/null; do sleep 1; done'
+          fi
+          timeout 120 bash -c \
+            'until nc -z 127.0.0.1 5672 2>/dev/null; do sleep 2; done'
+
+          # collect test files
+          TEST_FILES=$(cd packages/collector && find \
+            test/integration/currencies/messaging/amqplib \
+            -name '*.test.js' \
+            -not -path '*/node_modules/*' \
+            | sort | tr '\n' ' ')
+
+          if [ -z "$TEST_FILES" ]; then
+            echo 'WARNING: No test files found for amqplib — skipping.'
+            exit 0
+          fi
+
+          RUN_ESM="$(get_env RUN_ESM "")"
+          retry=1
+          while [ $retry -le 2 ]; do
+            LAST_EXIT=0
+            docker run --rm \
+              --network "container:${FILTER_CTR}" \
+              --volume "$REPO_DIR:/work" \
+              --workdir /work \
+              --env CI=true \
+              --env RUN_ESM="$RUN_ESM" \
+              --env TEST_FILES="$TEST_FILES" \
+              "$NODE_IMAGE" \
+              npm run coverage-ci --npm_command="test:ci:collector" --report_dir="collector-messaging-amqplib" || LAST_EXIT=$?
+            if [ $LAST_EXIT -eq 0 ]; then
+              break
+            fi
+            echo "Attempt $retry failed with exit code $LAST_EXIT — retrying..."
+            retry=$((retry + 1))
+          done
+          # Cleanup filter container so host has direct connectivity for uploads
+          cleanup
+          trap - EXIT
+
+
+          # upload executed test files + lcov coverage report to COS
+          COS_API_KEY="$(get_secret ibm-object-storage-api-key)"
+          GIT_COMMIT="$(get_env commit-id "")"
+          if [ -n "$COS_API_KEY" ] && [ -n "$GIT_COMMIT" ]; then
+            IAM_TOKEN=$(curl -sf -X POST "https://iam.cloud.ibm.com/identity/token" \
+              -H "Content-Type: application/x-www-form-urlencoded" \
+              -d "grant_type=urn:ibm:params:oauth:grant-type:apikey&apikey=$COS_API_KEY" \
+              | grep -o '"access_token":"[^"]*"' | sed 's/"access_token":"//;s/"//')
+            curl -sf -X PUT \
+              "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/collector-messaging-amqplib.txt" \
+              -H "Authorization: Bearer $IAM_TOKEN" \
+              -H "Content-Type: text/plain" \
+              --data-binary "$(echo "$TEST_FILES" | tr ' ' '\n' | sort)" \
+              && echo "Uploaded test list for collector-messaging-amqplib → test-results/$GIT_COMMIT/collector-messaging-amqplib.txt" \
+              || echo "WARNING: Failed to upload test list for collector-messaging-amqplib (non-fatal)"
+            NODE_MAJOR="${node_version%%.*}"
+            if [ "$NODE_MAJOR" != "24" ]; then
+              echo "Skip: lcov upload — not the development node major version ($NODE_MAJOR != 24)"
+            else
+              LCOV_FILE="coverage/collector-messaging-amqplib/lcov.info"
+              if [ -f "$LCOV_FILE" ]; then
+                curl -sf -X PUT \
+                  "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/coverage/collector-messaging-amqplib/lcov.info" \
+                  -H "Authorization: Bearer $IAM_TOKEN" \
+                  -H "Content-Type: text/plain" \
+                  --data-binary @"$LCOV_FILE" \
+                  && echo "Uploaded lcov for collector-messaging-amqplib → test-results/$GIT_COMMIT/coverage/collector-messaging-amqplib/lcov.info" \
+                  || echo "WARNING: Failed to upload lcov for collector-messaging-amqplib (non-fatal)"
+              else
+                echo "WARNING: lcov not found at $LCOV_FILE — skipping lcov upload"
+              fi
+            fi
+          else
+            echo "WARNING: COS credentials or git commit unavailable — skipping uploads"
+          fi
+
+
+          # report commit status to GitHub
+          GH_TOKEN="$(get_secret gh-public-token)"
+          GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
+          PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -n "$GIT_COMMIT" ]; then
+            STATUS="success"
+            if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
+            CURL_RESPONSE=$(curl -s -w "\n%{http_code}" \
+              -X POST "https://api.github.com/repos/instana/nodejs/statuses/$GIT_COMMIT" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
+            CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
+            CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
+            if [ "$CURL_HTTP" = "201" ]; then
+              echo "Commit status set to '$STATUS' for $GIT_COMMIT."
+            else
+              echo "WARNING: Failed to set commit status (non-fatal). HTTP $CURL_HTTP: $CURL_BODY"
+            fi
+          else
+            echo "WARNING: commit-id not set — skipping commit status."
+          fi
+          exit $LAST_EXIT
+      - name: sign-artifact
+        when: 'false'
+      - name: build-artifact
+        when: 'false'
+      - name: scan-artifact
+        when: 'false'
+  code-build-collector-messaging-bull:
+    from: code-build
+    displayName: bull
+    runtimeClassName: large
+    include:
+      - dind
+    steps:
+      - name: unit-test
+        displayName: bull
+        image: mirror.gcr.io/library/node:24
+        include:
+          - docker-socket
+        script: |-
+          #!/usr/bin/env bash
+          set -eo pipefail
+
+          node_version="${node_version:-$(get_env node-version "$(get_env NODE_VERSION "")")}"
+          REPO_DIR="$WORKSPACE/$(load_repo app-repo path)"
+          cd "$REPO_DIR"
+
+          # install docker client
+          CODENAME=$(. /etc/os-release; echo "$VERSION_CODENAME")
+          ARCH=$(dpkg --print-architecture)
+          apt-get update -qq && apt-get install -y -qq ca-certificates curl gnupg netcat-openbsd socat
+          install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+          chmod a+r /etc/apt/keyrings/docker.gpg
+          echo "deb [arch=${ARCH} signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/debian ${CODENAME} stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
+          apt-get update -qq && apt-get install -y -qq docker-ce-cli
+          timeout 30 bash -c 'until [ -S /var/run/docker.sock ]; do sleep 1; done'
+
+          docker_pull_retry() {
+            local img="$1"
+            local platform="${2:-}"
+            local platform_flag=""
+            [ -n "$platform" ] && platform_flag="--platform $platform"
+            for i in {1..3}; do
+              docker pull $platform_flag "$img" && break || {
+                if [ "$i" -eq 3 ]; then
+                  echo "ERROR: Failed to pull $img after 3 attempts"
+                  exit 1
+                fi
+                echo "Pull failed for $img, retrying in 5s (attempt $i/3)..."
+                sleep 5
+              }
+            done
+          }
+
+          # start network-filter sidecar
+          FILTER_CTR="network-filter-collector-messaging-bull-$$"
+          cleanup() {
+            docker rm -f "$FILTER_CTR" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ALLOWED_DOMAINS="registry.npmjs.org,registry.npmjs.com,npmjs.org,npmjs.com,raw.githubusercontent.com,github.com,api.github.com,objects.githubusercontent.com,release-assets.githubusercontent.com,nodejs.org,iam.cloud.ibm.com,s3.eu-de.cloud-object-storage.appdomain.cloud,binaries.prisma.sh,cdn.sheetjs.com"
+
+          docker_pull_retry "mirror.gcr.io/monadicalsas/network-filter:v0.3.0"
+          docker run --detach --name "$FILTER_CTR" \
+            --cap-add NET_ADMIN \
+            --env ALLOWED_DOMAINS="$ALLOWED_DOMAINS" \
+            mirror.gcr.io/monadicalsas/network-filter:v0.3.0
+
+          elapsed=0
+          until docker logs "$FILTER_CTR" 2>&1 | grep -qi "iptables"; do
+            elapsed=$((elapsed + 1))
+            if [ "$elapsed" -ge 30 ]; then
+              echo "ERROR: network-filter did not become ready within 30s"
+              docker logs "$FILTER_CTR" 2>&1 || true
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "network-filter ready after ${elapsed}s"
+
+          # build socat-fwd image (needed to forward ports into FILTER_CTR netns)
+          docker_pull_retry "mirror.gcr.io/library/alpine:3"
+          docker build -t socat-fwd - <<'DOCKERFILE'
+          FROM mirror.gcr.io/library/alpine:3
+          RUN apk add --no-cache socat netcat-openbsd
+          ENTRYPOINT ["socat"]
+          DOCKERFILE
+
+          # create isolated network
+          docker network create --internal offline-net
+          docker network connect offline-net "$FILTER_CTR"
+
+          NODE_MAJOR="${node_version%%.*}"
+          NODE_IMAGE="mirror.gcr.io/library/node:${NODE_MAJOR:-24}"
+          docker_pull_retry "$NODE_IMAGE"
+
+          echo "Running npm install & test folder setup inside filtered container..."
+          docker run --rm \
+            --network "container:${FILTER_CTR}" \
+            --volume "$REPO_DIR:/work" \
+            --workdir /work \
+            "$NODE_IMAGE" \
+            bash -c "bash bin/install-npm.sh && npm install --loglevel warn --ignore-scripts && node bin/create-version-test-folders.js"
+
+          # start redis
+          docker_pull_retry "mirror.gcr.io/library/redis:7.4.3"
+          docker run -d --network offline-net --name redis \
+            "mirror.gcr.io/library/redis:7.4.3"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' redis)
+          socat TCP-LISTEN:6379,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:6379 &
+          socat TCP6-LISTEN:6379,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:6379 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-redis-6379-$$" \
+              socat-fwd \
+              TCP-LISTEN:6379,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:6379
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 6379 2>/dev/null; do sleep 1; done'
+          fi
+          timeout 30 bash -c \
+            'until nc -z 127.0.0.1 6379 2>/dev/null; do sleep 1; done'
+
+          # collect test files
+          TEST_FILES=$(cd packages/collector && find \
+            test/integration/currencies/messaging/bull \
+            -name '*.test.js' \
+            -not -path '*/node_modules/*' \
+            | sort | tr '\n' ' ')
+
+          if [ -z "$TEST_FILES" ]; then
+            echo 'WARNING: No test files found for bull — skipping.'
+            exit 0
+          fi
+
+          RUN_ESM="$(get_env RUN_ESM "")"
+          retry=1
+          while [ $retry -le 2 ]; do
+            LAST_EXIT=0
+            docker run --rm \
+              --network "container:${FILTER_CTR}" \
+              --volume "$REPO_DIR:/work" \
+              --workdir /work \
+              --env CI=true \
+              --env RUN_ESM="$RUN_ESM" \
+              --env TEST_FILES="$TEST_FILES" \
+              "$NODE_IMAGE" \
+              npm run coverage-ci --npm_command="test:ci:collector" --report_dir="collector-messaging-bull" || LAST_EXIT=$?
+            if [ $LAST_EXIT -eq 0 ]; then
+              break
+            fi
+            echo "Attempt $retry failed with exit code $LAST_EXIT — retrying..."
+            retry=$((retry + 1))
+          done
+          # Cleanup filter container so host has direct connectivity for uploads
+          cleanup
+          trap - EXIT
+
+
+          # upload executed test files + lcov coverage report to COS
+          COS_API_KEY="$(get_secret ibm-object-storage-api-key)"
+          GIT_COMMIT="$(get_env commit-id "")"
+          if [ -n "$COS_API_KEY" ] && [ -n "$GIT_COMMIT" ]; then
+            IAM_TOKEN=$(curl -sf -X POST "https://iam.cloud.ibm.com/identity/token" \
+              -H "Content-Type: application/x-www-form-urlencoded" \
+              -d "grant_type=urn:ibm:params:oauth:grant-type:apikey&apikey=$COS_API_KEY" \
+              | grep -o '"access_token":"[^"]*"' | sed 's/"access_token":"//;s/"//')
+            curl -sf -X PUT \
+              "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/collector-messaging-bull.txt" \
+              -H "Authorization: Bearer $IAM_TOKEN" \
+              -H "Content-Type: text/plain" \
+              --data-binary "$(echo "$TEST_FILES" | tr ' ' '\n' | sort)" \
+              && echo "Uploaded test list for collector-messaging-bull → test-results/$GIT_COMMIT/collector-messaging-bull.txt" \
+              || echo "WARNING: Failed to upload test list for collector-messaging-bull (non-fatal)"
+            NODE_MAJOR="${node_version%%.*}"
+            if [ "$NODE_MAJOR" != "24" ]; then
+              echo "Skip: lcov upload — not the development node major version ($NODE_MAJOR != 24)"
+            else
+              LCOV_FILE="coverage/collector-messaging-bull/lcov.info"
+              if [ -f "$LCOV_FILE" ]; then
+                curl -sf -X PUT \
+                  "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/coverage/collector-messaging-bull/lcov.info" \
+                  -H "Authorization: Bearer $IAM_TOKEN" \
+                  -H "Content-Type: text/plain" \
+                  --data-binary @"$LCOV_FILE" \
+                  && echo "Uploaded lcov for collector-messaging-bull → test-results/$GIT_COMMIT/coverage/collector-messaging-bull/lcov.info" \
+                  || echo "WARNING: Failed to upload lcov for collector-messaging-bull (non-fatal)"
+              else
+                echo "WARNING: lcov not found at $LCOV_FILE — skipping lcov upload"
+              fi
+            fi
+          else
+            echo "WARNING: COS credentials or git commit unavailable — skipping uploads"
+          fi
+
+
+          # report commit status to GitHub
+          GH_TOKEN="$(get_secret gh-public-token)"
+          GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
+          PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -n "$GIT_COMMIT" ]; then
+            STATUS="success"
+            if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
+            CURL_RESPONSE=$(curl -s -w "\n%{http_code}" \
+              -X POST "https://api.github.com/repos/instana/nodejs/statuses/$GIT_COMMIT" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
+            CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
+            CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
+            if [ "$CURL_HTTP" = "201" ]; then
+              echo "Commit status set to '$STATUS' for $GIT_COMMIT."
+            else
+              echo "WARNING: Failed to set commit status (non-fatal). HTTP $CURL_HTTP: $CURL_BODY"
+            fi
+          else
+            echo "WARNING: commit-id not set — skipping commit status."
+          fi
+          exit $LAST_EXIT
+      - name: sign-artifact
+        when: 'false'
+      - name: build-artifact
+        when: 'false'
+      - name: scan-artifact
+        when: 'false'
+  code-build-collector-messaging-kafka-node:
+    from: code-build
+    displayName: kafka-node
+    runtimeClassName: large
+    include:
+      - dind
+    steps:
+      - name: unit-test
+        displayName: kafka-node
+        image: mirror.gcr.io/library/node:24
+        include:
+          - docker-socket
+        script: |-
+          #!/usr/bin/env bash
+          set -eo pipefail
+
+          node_version="${node_version:-$(get_env node-version "$(get_env NODE_VERSION "")")}"
+          REPO_DIR="$WORKSPACE/$(load_repo app-repo path)"
+          cd "$REPO_DIR"
+
+          # install docker client
+          CODENAME=$(. /etc/os-release; echo "$VERSION_CODENAME")
+          ARCH=$(dpkg --print-architecture)
+          apt-get update -qq && apt-get install -y -qq ca-certificates curl gnupg netcat-openbsd socat
+          install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+          chmod a+r /etc/apt/keyrings/docker.gpg
+          echo "deb [arch=${ARCH} signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/debian ${CODENAME} stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
+          apt-get update -qq && apt-get install -y -qq docker-ce-cli
+          timeout 30 bash -c 'until [ -S /var/run/docker.sock ]; do sleep 1; done'
+
+          docker_pull_retry() {
+            local img="$1"
+            local platform="${2:-}"
+            local platform_flag=""
+            [ -n "$platform" ] && platform_flag="--platform $platform"
+            for i in {1..3}; do
+              docker pull $platform_flag "$img" && break || {
+                if [ "$i" -eq 3 ]; then
+                  echo "ERROR: Failed to pull $img after 3 attempts"
+                  exit 1
+                fi
+                echo "Pull failed for $img, retrying in 5s (attempt $i/3)..."
+                sleep 5
+              }
+            done
+          }
+
+          # start network-filter sidecar
+          FILTER_CTR="network-filter-collector-messaging-kafka-node-$$"
+          cleanup() {
+            docker rm -f "$FILTER_CTR" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ALLOWED_DOMAINS="registry.npmjs.org,registry.npmjs.com,npmjs.org,npmjs.com,raw.githubusercontent.com,github.com,api.github.com,objects.githubusercontent.com,release-assets.githubusercontent.com,nodejs.org,iam.cloud.ibm.com,s3.eu-de.cloud-object-storage.appdomain.cloud,binaries.prisma.sh,cdn.sheetjs.com"
+
+          docker_pull_retry "mirror.gcr.io/monadicalsas/network-filter:v0.3.0"
+          docker run --detach --name "$FILTER_CTR" \
+            --cap-add NET_ADMIN \
+            --env ALLOWED_DOMAINS="$ALLOWED_DOMAINS" \
+            mirror.gcr.io/monadicalsas/network-filter:v0.3.0
+
+          elapsed=0
+          until docker logs "$FILTER_CTR" 2>&1 | grep -qi "iptables"; do
+            elapsed=$((elapsed + 1))
+            if [ "$elapsed" -ge 30 ]; then
+              echo "ERROR: network-filter did not become ready within 30s"
+              docker logs "$FILTER_CTR" 2>&1 || true
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "network-filter ready after ${elapsed}s"
+
+          # build socat-fwd image (needed to forward ports into FILTER_CTR netns)
+          docker_pull_retry "mirror.gcr.io/library/alpine:3"
+          docker build -t socat-fwd - <<'DOCKERFILE'
+          FROM mirror.gcr.io/library/alpine:3
+          RUN apk add --no-cache socat netcat-openbsd
+          ENTRYPOINT ["socat"]
+          DOCKERFILE
+
+          # create isolated network
+          docker network create --internal offline-net
+          docker network connect offline-net "$FILTER_CTR"
+
+          NODE_MAJOR="${node_version%%.*}"
+          NODE_IMAGE="mirror.gcr.io/library/node:${NODE_MAJOR:-24}"
+          docker_pull_retry "$NODE_IMAGE"
+
+          echo "Running npm install & test folder setup inside filtered container..."
+          docker run --rm \
+            --network "container:${FILTER_CTR}" \
+            --volume "$REPO_DIR:/work" \
+            --workdir /work \
+            "$NODE_IMAGE" \
+            bash -c "bash bin/install-npm.sh && npm install --loglevel warn --ignore-scripts && node bin/create-version-test-folders.js"
+
+          # start zookeeper
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-zookeeper:7.9.4"
+          docker run -d --network offline-net --name zookeeper \
+            -e ZOOKEEPER_CLIENT_PORT="2181" \
+            "mirror.gcr.io/confluentinc/cp-zookeeper:7.9.4"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' zookeeper)
+          socat TCP-LISTEN:2181,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:2181 &
+          socat TCP6-LISTEN:2181,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:2181 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-zookeeper-2181-$$" \
+              socat-fwd \
+              TCP-LISTEN:2181,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:2181
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 2181 2>/dev/null; do sleep 1; done'
+          fi
+          timeout 60 bash -c \
+            'until nc -z 127.0.0.1 2181 2>/dev/null; do sleep 2; done'
+
+          # start kafka
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          docker run -d --network offline-net --name kafka \
+            -e KAFKA_BROKER_ID="1" \
+            -e KAFKA_ZOOKEEPER_CONNECT="zookeeper:2181" \
+            -e KAFKA_ADVERTISED_LISTENERS="PLAINTEXT://127.0.0.1:29092,EXTERNAL://127.0.0.1:9092" \
+            -e KAFKA_LISTENERS="EXTERNAL://:9092,PLAINTEXT://:29092" \
+            -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR="1" \
+            -e KAFKA_DEFAULT_REPLICATION_FACTOR="1" \
+            -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP="PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,EXTERNAL:PLAINTEXT" \
+            "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' kafka)
+          socat TCP-LISTEN:9092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:9092 &
+          socat TCP6-LISTEN:9092,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:9092 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-kafka-9092-$$" \
+              socat-fwd \
+              TCP-LISTEN:9092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:9092
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 9092 2>/dev/null; do sleep 1; done'
+          fi
+          socat TCP-LISTEN:29092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:29092 &
+          socat TCP6-LISTEN:29092,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:29092 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-kafka-29092-$$" \
+              socat-fwd \
+              TCP-LISTEN:29092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:29092
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 29092 2>/dev/null; do sleep 1; done'
+          fi
+          timeout 120 bash -c \
+            'until nc -z 127.0.0.1 9092 2>/dev/null; do sleep 3; done'
+
+          # start kafka-topics
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          docker run -d --network offline-net --name kafka-topics \
+            --entrypoint "/bin/bash" \
+            "mirror.gcr.io/confluentinc/cp-kafka:7.9.4" "-lc" "kafka_server=\"0.0.0.0:9092\"; kafka_topics=\"test test-topic test-batch-topic rdkafka-topic confluent-kafka-topic platformatic-kafka-topic\"; until kafka-topics --bootstrap-server \"$kafka_server\" --list >/dev/null 2>&1; do echo 'waiting for Kafka...'; sleep 2; done; for t in $kafka_topics; do kafka-topics --bootstrap-server \"$kafka_server\" --create --if-not-exists --topic \"$t\"; done; echo 'All topics created.'"
+          sleep 120
+
+          # collect test files
+          TEST_FILES=$(cd packages/collector && find \
+            test/integration/currencies/messaging/kafka-node \
+            -name '*.test.js' \
+            -not -path '*/node_modules/*' \
+            | sort | tr '\n' ' ')
+
+          if [ -z "$TEST_FILES" ]; then
+            echo 'WARNING: No test files found for kafka-node — skipping.'
+            exit 0
+          fi
+
+          RUN_ESM="$(get_env RUN_ESM "")"
+          retry=1
+          while [ $retry -le 2 ]; do
+            LAST_EXIT=0
+            docker run --rm \
+              --network "container:${FILTER_CTR}" \
+              --volume "$REPO_DIR:/work" \
+              --workdir /work \
+              --env CI=true \
+              --env RUN_ESM="$RUN_ESM" \
+              --env TEST_FILES="$TEST_FILES" \
+              "$NODE_IMAGE" \
+              npm run coverage-ci --npm_command="test:ci:collector" --report_dir="collector-messaging-kafka-node" || LAST_EXIT=$?
+            if [ $LAST_EXIT -eq 0 ]; then
+              break
+            fi
+            echo "Attempt $retry failed with exit code $LAST_EXIT — retrying..."
+            retry=$((retry + 1))
+          done
+          # Cleanup filter container so host has direct connectivity for uploads
+          cleanup
+          trap - EXIT
+
+
+          # upload executed test files + lcov coverage report to COS
+          COS_API_KEY="$(get_secret ibm-object-storage-api-key)"
+          GIT_COMMIT="$(get_env commit-id "")"
+          if [ -n "$COS_API_KEY" ] && [ -n "$GIT_COMMIT" ]; then
+            IAM_TOKEN=$(curl -sf -X POST "https://iam.cloud.ibm.com/identity/token" \
+              -H "Content-Type: application/x-www-form-urlencoded" \
+              -d "grant_type=urn:ibm:params:oauth:grant-type:apikey&apikey=$COS_API_KEY" \
+              | grep -o '"access_token":"[^"]*"' | sed 's/"access_token":"//;s/"//')
+            curl -sf -X PUT \
+              "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/collector-messaging-kafka-node.txt" \
+              -H "Authorization: Bearer $IAM_TOKEN" \
+              -H "Content-Type: text/plain" \
+              --data-binary "$(echo "$TEST_FILES" | tr ' ' '\n' | sort)" \
+              && echo "Uploaded test list for collector-messaging-kafka-node → test-results/$GIT_COMMIT/collector-messaging-kafka-node.txt" \
+              || echo "WARNING: Failed to upload test list for collector-messaging-kafka-node (non-fatal)"
+            NODE_MAJOR="${node_version%%.*}"
+            if [ "$NODE_MAJOR" != "24" ]; then
+              echo "Skip: lcov upload — not the development node major version ($NODE_MAJOR != 24)"
+            else
+              LCOV_FILE="coverage/collector-messaging-kafka-node/lcov.info"
+              if [ -f "$LCOV_FILE" ]; then
+                curl -sf -X PUT \
+                  "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/coverage/collector-messaging-kafka-node/lcov.info" \
+                  -H "Authorization: Bearer $IAM_TOKEN" \
+                  -H "Content-Type: text/plain" \
+                  --data-binary @"$LCOV_FILE" \
+                  && echo "Uploaded lcov for collector-messaging-kafka-node → test-results/$GIT_COMMIT/coverage/collector-messaging-kafka-node/lcov.info" \
+                  || echo "WARNING: Failed to upload lcov for collector-messaging-kafka-node (non-fatal)"
+              else
+                echo "WARNING: lcov not found at $LCOV_FILE — skipping lcov upload"
+              fi
+            fi
+          else
+            echo "WARNING: COS credentials or git commit unavailable — skipping uploads"
+          fi
+
+
+          # report commit status to GitHub
+          GH_TOKEN="$(get_secret gh-public-token)"
+          GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
+          PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -n "$GIT_COMMIT" ]; then
+            STATUS="success"
+            if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
+            CURL_RESPONSE=$(curl -s -w "\n%{http_code}" \
+              -X POST "https://api.github.com/repos/instana/nodejs/statuses/$GIT_COMMIT" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
+            CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
+            CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
+            if [ "$CURL_HTTP" = "201" ]; then
+              echo "Commit status set to '$STATUS' for $GIT_COMMIT."
+            else
+              echo "WARNING: Failed to set commit status (non-fatal). HTTP $CURL_HTTP: $CURL_BODY"
+            fi
+          else
+            echo "WARNING: commit-id not set — skipping commit status."
+          fi
+          exit $LAST_EXIT
+      - name: sign-artifact
+        when: 'false'
+      - name: build-artifact
+        when: 'false'
+      - name: scan-artifact
+        when: 'false'
+  code-build-collector-messaging-kafkajs:
+    from: code-build
+    displayName: kafkajs
+    runtimeClassName: large
+    include:
+      - dind
+    steps:
+      - name: unit-test
+        displayName: kafkajs
+        image: mirror.gcr.io/library/node:24
+        include:
+          - docker-socket
+        script: |-
+          #!/usr/bin/env bash
+          set -eo pipefail
+
+          node_version="${node_version:-$(get_env node-version "$(get_env NODE_VERSION "")")}"
+          REPO_DIR="$WORKSPACE/$(load_repo app-repo path)"
+          cd "$REPO_DIR"
+
+          # install docker client
+          CODENAME=$(. /etc/os-release; echo "$VERSION_CODENAME")
+          ARCH=$(dpkg --print-architecture)
+          apt-get update -qq && apt-get install -y -qq ca-certificates curl gnupg netcat-openbsd socat
+          install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+          chmod a+r /etc/apt/keyrings/docker.gpg
+          echo "deb [arch=${ARCH} signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/debian ${CODENAME} stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
+          apt-get update -qq && apt-get install -y -qq docker-ce-cli
+          timeout 30 bash -c 'until [ -S /var/run/docker.sock ]; do sleep 1; done'
+
+          docker_pull_retry() {
+            local img="$1"
+            local platform="${2:-}"
+            local platform_flag=""
+            [ -n "$platform" ] && platform_flag="--platform $platform"
+            for i in {1..3}; do
+              docker pull $platform_flag "$img" && break || {
+                if [ "$i" -eq 3 ]; then
+                  echo "ERROR: Failed to pull $img after 3 attempts"
+                  exit 1
+                fi
+                echo "Pull failed for $img, retrying in 5s (attempt $i/3)..."
+                sleep 5
+              }
+            done
+          }
+
+          # start network-filter sidecar
+          FILTER_CTR="network-filter-collector-messaging-kafkajs-$$"
+          cleanup() {
+            docker rm -f "$FILTER_CTR" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ALLOWED_DOMAINS="registry.npmjs.org,registry.npmjs.com,npmjs.org,npmjs.com,raw.githubusercontent.com,github.com,api.github.com,objects.githubusercontent.com,release-assets.githubusercontent.com,nodejs.org,iam.cloud.ibm.com,s3.eu-de.cloud-object-storage.appdomain.cloud,binaries.prisma.sh,cdn.sheetjs.com"
+
+          docker_pull_retry "mirror.gcr.io/monadicalsas/network-filter:v0.3.0"
+          docker run --detach --name "$FILTER_CTR" \
+            --cap-add NET_ADMIN \
+            --env ALLOWED_DOMAINS="$ALLOWED_DOMAINS" \
+            mirror.gcr.io/monadicalsas/network-filter:v0.3.0
+
+          elapsed=0
+          until docker logs "$FILTER_CTR" 2>&1 | grep -qi "iptables"; do
+            elapsed=$((elapsed + 1))
+            if [ "$elapsed" -ge 30 ]; then
+              echo "ERROR: network-filter did not become ready within 30s"
+              docker logs "$FILTER_CTR" 2>&1 || true
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "network-filter ready after ${elapsed}s"
+
+          # build socat-fwd image (needed to forward ports into FILTER_CTR netns)
+          docker_pull_retry "mirror.gcr.io/library/alpine:3"
+          docker build -t socat-fwd - <<'DOCKERFILE'
+          FROM mirror.gcr.io/library/alpine:3
+          RUN apk add --no-cache socat netcat-openbsd
+          ENTRYPOINT ["socat"]
+          DOCKERFILE
+
+          # create isolated network
+          docker network create --internal offline-net
+          docker network connect offline-net "$FILTER_CTR"
+
+          NODE_MAJOR="${node_version%%.*}"
+          NODE_IMAGE="mirror.gcr.io/library/node:${NODE_MAJOR:-24}"
+          docker_pull_retry "$NODE_IMAGE"
+
+          echo "Running npm install & test folder setup inside filtered container..."
+          docker run --rm \
+            --network "container:${FILTER_CTR}" \
+            --volume "$REPO_DIR:/work" \
+            --workdir /work \
+            "$NODE_IMAGE" \
+            bash -c "bash bin/install-npm.sh && npm install --loglevel warn --ignore-scripts && node bin/create-version-test-folders.js"
+
+          # start zookeeper
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-zookeeper:7.9.4"
+          docker run -d --network offline-net --name zookeeper \
+            -e ZOOKEEPER_CLIENT_PORT="2181" \
+            "mirror.gcr.io/confluentinc/cp-zookeeper:7.9.4"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' zookeeper)
+          socat TCP-LISTEN:2181,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:2181 &
+          socat TCP6-LISTEN:2181,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:2181 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-zookeeper-2181-$$" \
+              socat-fwd \
+              TCP-LISTEN:2181,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:2181
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 2181 2>/dev/null; do sleep 1; done'
+          fi
+          timeout 60 bash -c \
+            'until nc -z 127.0.0.1 2181 2>/dev/null; do sleep 2; done'
+
+          # start kafka
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          docker run -d --network offline-net --name kafka \
+            -e KAFKA_BROKER_ID="1" \
+            -e KAFKA_ZOOKEEPER_CONNECT="zookeeper:2181" \
+            -e KAFKA_ADVERTISED_LISTENERS="PLAINTEXT://127.0.0.1:29092,EXTERNAL://127.0.0.1:9092" \
+            -e KAFKA_LISTENERS="EXTERNAL://:9092,PLAINTEXT://:29092" \
+            -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR="1" \
+            -e KAFKA_DEFAULT_REPLICATION_FACTOR="1" \
+            -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP="PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,EXTERNAL:PLAINTEXT" \
+            "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' kafka)
+          socat TCP-LISTEN:9092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:9092 &
+          socat TCP6-LISTEN:9092,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:9092 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-kafka-9092-$$" \
+              socat-fwd \
+              TCP-LISTEN:9092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:9092
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 9092 2>/dev/null; do sleep 1; done'
+          fi
+          socat TCP-LISTEN:29092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:29092 &
+          socat TCP6-LISTEN:29092,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:29092 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-kafka-29092-$$" \
+              socat-fwd \
+              TCP-LISTEN:29092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:29092
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 29092 2>/dev/null; do sleep 1; done'
+          fi
+          timeout 120 bash -c \
+            'until nc -z 127.0.0.1 9092 2>/dev/null; do sleep 3; done'
+
+          # start kafka-topics
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          docker run -d --network offline-net --name kafka-topics \
+            --entrypoint "/bin/bash" \
+            "mirror.gcr.io/confluentinc/cp-kafka:7.9.4" "-lc" "kafka_server=\"0.0.0.0:9092\"; kafka_topics=\"test test-topic test-batch-topic rdkafka-topic confluent-kafka-topic platformatic-kafka-topic\"; until kafka-topics --bootstrap-server \"$kafka_server\" --list >/dev/null 2>&1; do echo 'waiting for Kafka...'; sleep 2; done; for t in $kafka_topics; do kafka-topics --bootstrap-server \"$kafka_server\" --create --if-not-exists --topic \"$t\"; done; echo 'All topics created.'"
+          sleep 120
+
+          # collect test files
+          TEST_FILES=$(cd packages/collector && find \
+            test/integration/currencies/messaging/kafkajs \
+            -name '*.test.js' \
+            -not -path '*/node_modules/*' \
+            | sort | tr '\n' ' ')
+
+          if [ -z "$TEST_FILES" ]; then
+            echo 'WARNING: No test files found for kafkajs — skipping.'
+            exit 0
+          fi
+
+          RUN_ESM="$(get_env RUN_ESM "")"
+          retry=1
+          while [ $retry -le 2 ]; do
+            LAST_EXIT=0
+            docker run --rm \
+              --network "container:${FILTER_CTR}" \
+              --volume "$REPO_DIR:/work" \
+              --workdir /work \
+              --env CI=true \
+              --env RUN_ESM="$RUN_ESM" \
+              --env TEST_FILES="$TEST_FILES" \
+              "$NODE_IMAGE" \
+              npm run coverage-ci --npm_command="test:ci:collector" --report_dir="collector-messaging-kafkajs" || LAST_EXIT=$?
+            if [ $LAST_EXIT -eq 0 ]; then
+              break
+            fi
+            echo "Attempt $retry failed with exit code $LAST_EXIT — retrying..."
+            retry=$((retry + 1))
+          done
+          # Cleanup filter container so host has direct connectivity for uploads
+          cleanup
+          trap - EXIT
+
+
+          # upload executed test files + lcov coverage report to COS
+          COS_API_KEY="$(get_secret ibm-object-storage-api-key)"
+          GIT_COMMIT="$(get_env commit-id "")"
+          if [ -n "$COS_API_KEY" ] && [ -n "$GIT_COMMIT" ]; then
+            IAM_TOKEN=$(curl -sf -X POST "https://iam.cloud.ibm.com/identity/token" \
+              -H "Content-Type: application/x-www-form-urlencoded" \
+              -d "grant_type=urn:ibm:params:oauth:grant-type:apikey&apikey=$COS_API_KEY" \
+              | grep -o '"access_token":"[^"]*"' | sed 's/"access_token":"//;s/"//')
+            curl -sf -X PUT \
+              "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/collector-messaging-kafkajs.txt" \
+              -H "Authorization: Bearer $IAM_TOKEN" \
+              -H "Content-Type: text/plain" \
+              --data-binary "$(echo "$TEST_FILES" | tr ' ' '\n' | sort)" \
+              && echo "Uploaded test list for collector-messaging-kafkajs → test-results/$GIT_COMMIT/collector-messaging-kafkajs.txt" \
+              || echo "WARNING: Failed to upload test list for collector-messaging-kafkajs (non-fatal)"
+            NODE_MAJOR="${node_version%%.*}"
+            if [ "$NODE_MAJOR" != "24" ]; then
+              echo "Skip: lcov upload — not the development node major version ($NODE_MAJOR != 24)"
+            else
+              LCOV_FILE="coverage/collector-messaging-kafkajs/lcov.info"
+              if [ -f "$LCOV_FILE" ]; then
+                curl -sf -X PUT \
+                  "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/coverage/collector-messaging-kafkajs/lcov.info" \
+                  -H "Authorization: Bearer $IAM_TOKEN" \
+                  -H "Content-Type: text/plain" \
+                  --data-binary @"$LCOV_FILE" \
+                  && echo "Uploaded lcov for collector-messaging-kafkajs → test-results/$GIT_COMMIT/coverage/collector-messaging-kafkajs/lcov.info" \
+                  || echo "WARNING: Failed to upload lcov for collector-messaging-kafkajs (non-fatal)"
+              else
+                echo "WARNING: lcov not found at $LCOV_FILE — skipping lcov upload"
+              fi
+            fi
+          else
+            echo "WARNING: COS credentials or git commit unavailable — skipping uploads"
+          fi
+
+
+          # report commit status to GitHub
+          GH_TOKEN="$(get_secret gh-public-token)"
+          GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
+          PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -n "$GIT_COMMIT" ]; then
+            STATUS="success"
+            if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
+            CURL_RESPONSE=$(curl -s -w "\n%{http_code}" \
+              -X POST "https://api.github.com/repos/instana/nodejs/statuses/$GIT_COMMIT" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
+            CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
+            CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
+            if [ "$CURL_HTTP" = "201" ]; then
+              echo "Commit status set to '$STATUS' for $GIT_COMMIT."
+            else
+              echo "WARNING: Failed to set commit status (non-fatal). HTTP $CURL_HTTP: $CURL_BODY"
+            fi
+          else
+            echo "WARNING: commit-id not set — skipping commit status."
+          fi
+          exit $LAST_EXIT
+      - name: sign-artifact
+        when: 'false'
+      - name: build-artifact
+        when: 'false'
+      - name: scan-artifact
+        when: 'false'
+  code-build-collector-messaging-nats:
+    from: code-build
+    displayName: nats
+    runtimeClassName: large
+    include:
+      - dind
+    steps:
+      - name: unit-test
+        displayName: nats
+        image: mirror.gcr.io/library/node:24
+        include:
+          - docker-socket
+        script: |-
+          #!/usr/bin/env bash
+          set -eo pipefail
+
+          node_version="${node_version:-$(get_env node-version "$(get_env NODE_VERSION "")")}"
+          REPO_DIR="$WORKSPACE/$(load_repo app-repo path)"
+          cd "$REPO_DIR"
+
+          # install docker client
+          CODENAME=$(. /etc/os-release; echo "$VERSION_CODENAME")
+          ARCH=$(dpkg --print-architecture)
+          apt-get update -qq && apt-get install -y -qq ca-certificates curl gnupg netcat-openbsd socat
+          install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+          chmod a+r /etc/apt/keyrings/docker.gpg
+          echo "deb [arch=${ARCH} signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/debian ${CODENAME} stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
+          apt-get update -qq && apt-get install -y -qq docker-ce-cli
+          timeout 30 bash -c 'until [ -S /var/run/docker.sock ]; do sleep 1; done'
+
+          docker_pull_retry() {
+            local img="$1"
+            local platform="${2:-}"
+            local platform_flag=""
+            [ -n "$platform" ] && platform_flag="--platform $platform"
+            for i in {1..3}; do
+              docker pull $platform_flag "$img" && break || {
+                if [ "$i" -eq 3 ]; then
+                  echo "ERROR: Failed to pull $img after 3 attempts"
+                  exit 1
+                fi
+                echo "Pull failed for $img, retrying in 5s (attempt $i/3)..."
+                sleep 5
+              }
+            done
+          }
+
+          # start network-filter sidecar
+          FILTER_CTR="network-filter-collector-messaging-nats-$$"
+          cleanup() {
+            docker rm -f "$FILTER_CTR" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ALLOWED_DOMAINS="registry.npmjs.org,registry.npmjs.com,npmjs.org,npmjs.com,raw.githubusercontent.com,github.com,api.github.com,objects.githubusercontent.com,release-assets.githubusercontent.com,nodejs.org,iam.cloud.ibm.com,s3.eu-de.cloud-object-storage.appdomain.cloud,binaries.prisma.sh,cdn.sheetjs.com"
+
+          docker_pull_retry "mirror.gcr.io/monadicalsas/network-filter:v0.3.0"
+          docker run --detach --name "$FILTER_CTR" \
+            --cap-add NET_ADMIN \
+            --env ALLOWED_DOMAINS="$ALLOWED_DOMAINS" \
+            mirror.gcr.io/monadicalsas/network-filter:v0.3.0
+
+          elapsed=0
+          until docker logs "$FILTER_CTR" 2>&1 | grep -qi "iptables"; do
+            elapsed=$((elapsed + 1))
+            if [ "$elapsed" -ge 30 ]; then
+              echo "ERROR: network-filter did not become ready within 30s"
+              docker logs "$FILTER_CTR" 2>&1 || true
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "network-filter ready after ${elapsed}s"
+
+          # build socat-fwd image (needed to forward ports into FILTER_CTR netns)
+          docker_pull_retry "mirror.gcr.io/library/alpine:3"
+          docker build -t socat-fwd - <<'DOCKERFILE'
+          FROM mirror.gcr.io/library/alpine:3
+          RUN apk add --no-cache socat netcat-openbsd
+          ENTRYPOINT ["socat"]
+          DOCKERFILE
+
+          # create isolated network
+          docker network create --internal offline-net
+          docker network connect offline-net "$FILTER_CTR"
+
+          NODE_MAJOR="${node_version%%.*}"
+          NODE_IMAGE="mirror.gcr.io/library/node:${NODE_MAJOR:-24}"
+          docker_pull_retry "$NODE_IMAGE"
+
+          echo "Running npm install & test folder setup inside filtered container..."
+          docker run --rm \
+            --network "container:${FILTER_CTR}" \
+            --volume "$REPO_DIR:/work" \
+            --workdir /work \
+            "$NODE_IMAGE" \
+            bash -c "bash bin/install-npm.sh && npm install --loglevel warn --ignore-scripts && node bin/create-version-test-folders.js"
+
+          # start nats
+          docker_pull_retry "mirror.gcr.io/library/nats:2.9.14-linux"
+          docker run -d --network offline-net --name nats \
+            "mirror.gcr.io/library/nats:2.9.14-linux"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' nats)
+          socat TCP-LISTEN:4222,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:4222 &
+          socat TCP6-LISTEN:4222,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:4222 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-nats-4222-$$" \
+              socat-fwd \
+              TCP-LISTEN:4222,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:4222
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 4222 2>/dev/null; do sleep 1; done'
+          fi
+          socat TCP-LISTEN:6222,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:6222 &
+          socat TCP6-LISTEN:6222,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:6222 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-nats-6222-$$" \
+              socat-fwd \
+              TCP-LISTEN:6222,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:6222
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 6222 2>/dev/null; do sleep 1; done'
+          fi
+          socat TCP-LISTEN:8222,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:8222 &
+          socat TCP6-LISTEN:8222,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:8222 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-nats-8222-$$" \
+              socat-fwd \
+              TCP-LISTEN:8222,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:8222
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 8222 2>/dev/null; do sleep 1; done'
+          fi
+          sleep 60
+
+          # collect test files
+          TEST_FILES=$(cd packages/collector && find \
+            test/integration/currencies/messaging/nats \
+            -name '*.test.js' \
+            -not -path '*/node_modules/*' \
+            | sort | tr '\n' ' ')
+
+          if [ -z "$TEST_FILES" ]; then
+            echo 'WARNING: No test files found for nats — skipping.'
+            exit 0
+          fi
+
+          RUN_ESM="$(get_env RUN_ESM "")"
+          retry=1
+          while [ $retry -le 2 ]; do
+            LAST_EXIT=0
+            docker run --rm \
+              --network "container:${FILTER_CTR}" \
+              --volume "$REPO_DIR:/work" \
+              --workdir /work \
+              --env CI=true \
+              --env RUN_ESM="$RUN_ESM" \
+              --env TEST_FILES="$TEST_FILES" \
+              "$NODE_IMAGE" \
+              npm run coverage-ci --npm_command="test:ci:collector" --report_dir="collector-messaging-nats" || LAST_EXIT=$?
+            if [ $LAST_EXIT -eq 0 ]; then
+              break
+            fi
+            echo "Attempt $retry failed with exit code $LAST_EXIT — retrying..."
+            retry=$((retry + 1))
+          done
+          # Cleanup filter container so host has direct connectivity for uploads
+          cleanup
+          trap - EXIT
+
+
+          # upload executed test files + lcov coverage report to COS
+          COS_API_KEY="$(get_secret ibm-object-storage-api-key)"
+          GIT_COMMIT="$(get_env commit-id "")"
+          if [ -n "$COS_API_KEY" ] && [ -n "$GIT_COMMIT" ]; then
+            IAM_TOKEN=$(curl -sf -X POST "https://iam.cloud.ibm.com/identity/token" \
+              -H "Content-Type: application/x-www-form-urlencoded" \
+              -d "grant_type=urn:ibm:params:oauth:grant-type:apikey&apikey=$COS_API_KEY" \
+              | grep -o '"access_token":"[^"]*"' | sed 's/"access_token":"//;s/"//')
+            curl -sf -X PUT \
+              "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/collector-messaging-nats.txt" \
+              -H "Authorization: Bearer $IAM_TOKEN" \
+              -H "Content-Type: text/plain" \
+              --data-binary "$(echo "$TEST_FILES" | tr ' ' '\n' | sort)" \
+              && echo "Uploaded test list for collector-messaging-nats → test-results/$GIT_COMMIT/collector-messaging-nats.txt" \
+              || echo "WARNING: Failed to upload test list for collector-messaging-nats (non-fatal)"
+            NODE_MAJOR="${node_version%%.*}"
+            if [ "$NODE_MAJOR" != "24" ]; then
+              echo "Skip: lcov upload — not the development node major version ($NODE_MAJOR != 24)"
+            else
+              LCOV_FILE="coverage/collector-messaging-nats/lcov.info"
+              if [ -f "$LCOV_FILE" ]; then
+                curl -sf -X PUT \
+                  "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/coverage/collector-messaging-nats/lcov.info" \
+                  -H "Authorization: Bearer $IAM_TOKEN" \
+                  -H "Content-Type: text/plain" \
+                  --data-binary @"$LCOV_FILE" \
+                  && echo "Uploaded lcov for collector-messaging-nats → test-results/$GIT_COMMIT/coverage/collector-messaging-nats/lcov.info" \
+                  || echo "WARNING: Failed to upload lcov for collector-messaging-nats (non-fatal)"
+              else
+                echo "WARNING: lcov not found at $LCOV_FILE — skipping lcov upload"
+              fi
+            fi
+          else
+            echo "WARNING: COS credentials or git commit unavailable — skipping uploads"
+          fi
+
+
+          # report commit status to GitHub
+          GH_TOKEN="$(get_secret gh-public-token)"
+          GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
+          PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -n "$GIT_COMMIT" ]; then
+            STATUS="success"
+            if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
+            CURL_RESPONSE=$(curl -s -w "\n%{http_code}" \
+              -X POST "https://api.github.com/repos/instana/nodejs/statuses/$GIT_COMMIT" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
+            CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
+            CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
+            if [ "$CURL_HTTP" = "201" ]; then
+              echo "Commit status set to '$STATUS' for $GIT_COMMIT."
+            else
+              echo "WARNING: Failed to set commit status (non-fatal). HTTP $CURL_HTTP: $CURL_BODY"
+            fi
+          else
+            echo "WARNING: commit-id not set — skipping commit status."
+          fi
+          exit $LAST_EXIT
+      - name: sign-artifact
+        when: 'false'
+      - name: build-artifact
+        when: 'false'
+      - name: scan-artifact
+        when: 'false'
+  code-build-collector-messaging-node-nats-streaming:
+    from: code-build
+    displayName: node-nats-streaming
+    runtimeClassName: large
+    include:
+      - dind
+    steps:
+      - name: unit-test
+        displayName: node-nats-streaming
+        image: mirror.gcr.io/library/node:24
+        include:
+          - docker-socket
+        script: |-
+          #!/usr/bin/env bash
+          set -eo pipefail
+
+          node_version="${node_version:-$(get_env node-version "$(get_env NODE_VERSION "")")}"
+          REPO_DIR="$WORKSPACE/$(load_repo app-repo path)"
+          cd "$REPO_DIR"
+
+          # install docker client
+          CODENAME=$(. /etc/os-release; echo "$VERSION_CODENAME")
+          ARCH=$(dpkg --print-architecture)
+          apt-get update -qq && apt-get install -y -qq ca-certificates curl gnupg netcat-openbsd socat
+          install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+          chmod a+r /etc/apt/keyrings/docker.gpg
+          echo "deb [arch=${ARCH} signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/debian ${CODENAME} stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
+          apt-get update -qq && apt-get install -y -qq docker-ce-cli
+          timeout 30 bash -c 'until [ -S /var/run/docker.sock ]; do sleep 1; done'
+
+          docker_pull_retry() {
+            local img="$1"
+            local platform="${2:-}"
+            local platform_flag=""
+            [ -n "$platform" ] && platform_flag="--platform $platform"
+            for i in {1..3}; do
+              docker pull $platform_flag "$img" && break || {
+                if [ "$i" -eq 3 ]; then
+                  echo "ERROR: Failed to pull $img after 3 attempts"
+                  exit 1
+                fi
+                echo "Pull failed for $img, retrying in 5s (attempt $i/3)..."
+                sleep 5
+              }
+            done
+          }
+
+          # start network-filter sidecar
+          FILTER_CTR="network-filter-collector-messaging-node-nats-streaming-$$"
+          cleanup() {
+            docker rm -f "$FILTER_CTR" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ALLOWED_DOMAINS="registry.npmjs.org,registry.npmjs.com,npmjs.org,npmjs.com,raw.githubusercontent.com,github.com,api.github.com,objects.githubusercontent.com,release-assets.githubusercontent.com,nodejs.org,iam.cloud.ibm.com,s3.eu-de.cloud-object-storage.appdomain.cloud,binaries.prisma.sh,cdn.sheetjs.com"
+
+          docker_pull_retry "mirror.gcr.io/monadicalsas/network-filter:v0.3.0"
+          docker run --detach --name "$FILTER_CTR" \
+            --cap-add NET_ADMIN \
+            --env ALLOWED_DOMAINS="$ALLOWED_DOMAINS" \
+            mirror.gcr.io/monadicalsas/network-filter:v0.3.0
+
+          elapsed=0
+          until docker logs "$FILTER_CTR" 2>&1 | grep -qi "iptables"; do
+            elapsed=$((elapsed + 1))
+            if [ "$elapsed" -ge 30 ]; then
+              echo "ERROR: network-filter did not become ready within 30s"
+              docker logs "$FILTER_CTR" 2>&1 || true
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "network-filter ready after ${elapsed}s"
+
+          # build socat-fwd image (needed to forward ports into FILTER_CTR netns)
+          docker_pull_retry "mirror.gcr.io/library/alpine:3"
+          docker build -t socat-fwd - <<'DOCKERFILE'
+          FROM mirror.gcr.io/library/alpine:3
+          RUN apk add --no-cache socat netcat-openbsd
+          ENTRYPOINT ["socat"]
+          DOCKERFILE
+
+          # create isolated network
+          docker network create --internal offline-net
+          docker network connect offline-net "$FILTER_CTR"
+
+          NODE_MAJOR="${node_version%%.*}"
+          NODE_IMAGE="mirror.gcr.io/library/node:${NODE_MAJOR:-24}"
+          docker_pull_retry "$NODE_IMAGE"
+
+          echo "Running npm install & test folder setup inside filtered container..."
+          docker run --rm \
+            --network "container:${FILTER_CTR}" \
+            --volume "$REPO_DIR:/work" \
+            --workdir /work \
+            "$NODE_IMAGE" \
+            bash -c "bash bin/install-npm.sh && npm install --loglevel warn --ignore-scripts && node bin/create-version-test-folders.js"
+
+          # start nats-streaming
+          docker_pull_retry "mirror.gcr.io/library/nats-streaming:0.25.3-linux"
+          docker run -d --network offline-net --name nats-streaming \
+            "mirror.gcr.io/library/nats-streaming:0.25.3-linux" "-p" "4223" "-m" "8223"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' nats-streaming)
+          socat TCP-LISTEN:4223,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:4223 &
+          socat TCP6-LISTEN:4223,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:4223 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-nats-streaming-4223-$$" \
+              socat-fwd \
+              TCP-LISTEN:4223,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:4223
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 4223 2>/dev/null; do sleep 1; done'
+          fi
+          socat TCP-LISTEN:8223,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:8223 &
+          socat TCP6-LISTEN:8223,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:8223 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-nats-streaming-8223-$$" \
+              socat-fwd \
+              TCP-LISTEN:8223,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:8223
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 8223 2>/dev/null; do sleep 1; done'
+          fi
+          timeout 60 bash -c \
+            'until curl -sf http://127.0.0.1:8223/healthz >/dev/null; do sleep 2; done'
+
+          # start nats-streaming-2
+          docker_pull_retry "mirror.gcr.io/library/nats-streaming:0.25.3-linux"
+          docker run -d --network offline-net --name nats-streaming-2 \
+            "mirror.gcr.io/library/nats-streaming:0.25.3-linux" "-p" "4224" "-m" "8224"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' nats-streaming-2)
+          socat TCP-LISTEN:4224,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:4224 &
+          socat TCP6-LISTEN:4224,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:4224 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-nats-streaming-2-4224-$$" \
+              socat-fwd \
+              TCP-LISTEN:4224,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:4224
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 4224 2>/dev/null; do sleep 1; done'
+          fi
+          socat TCP-LISTEN:8224,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:8224 &
+          socat TCP6-LISTEN:8224,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:8224 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-nats-streaming-2-8224-$$" \
+              socat-fwd \
+              TCP-LISTEN:8224,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:8224
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 8224 2>/dev/null; do sleep 1; done'
+          fi
+          timeout 60 bash -c \
+            'until curl -sf http://127.0.0.1:8224/healthz >/dev/null; do sleep 2; done'
+
+          # collect test files
+          TEST_FILES=$(cd packages/collector && find \
+            test/integration/currencies/messaging/node-nats-streaming \
+            -name '*.test.js' \
+            -not -path '*/node_modules/*' \
+            | sort | tr '\n' ' ')
+
+          if [ -z "$TEST_FILES" ]; then
+            echo 'WARNING: No test files found for node-nats-streaming — skipping.'
+            exit 0
+          fi
+
+          RUN_ESM="$(get_env RUN_ESM "")"
+          retry=1
+          while [ $retry -le 2 ]; do
+            LAST_EXIT=0
+            docker run --rm \
+              --network "container:${FILTER_CTR}" \
+              --volume "$REPO_DIR:/work" \
+              --workdir /work \
+              --env CI=true \
+              --env RUN_ESM="$RUN_ESM" \
+              --env TEST_FILES="$TEST_FILES" \
+              "$NODE_IMAGE" \
+              npm run coverage-ci --npm_command="test:ci:collector" --report_dir="collector-messaging-node-nats-streaming" || LAST_EXIT=$?
+            if [ $LAST_EXIT -eq 0 ]; then
+              break
+            fi
+            echo "Attempt $retry failed with exit code $LAST_EXIT — retrying..."
+            retry=$((retry + 1))
+          done
+          # Cleanup filter container so host has direct connectivity for uploads
+          cleanup
+          trap - EXIT
+
+
+          # upload executed test files + lcov coverage report to COS
+          COS_API_KEY="$(get_secret ibm-object-storage-api-key)"
+          GIT_COMMIT="$(get_env commit-id "")"
+          if [ -n "$COS_API_KEY" ] && [ -n "$GIT_COMMIT" ]; then
+            IAM_TOKEN=$(curl -sf -X POST "https://iam.cloud.ibm.com/identity/token" \
+              -H "Content-Type: application/x-www-form-urlencoded" \
+              -d "grant_type=urn:ibm:params:oauth:grant-type:apikey&apikey=$COS_API_KEY" \
+              | grep -o '"access_token":"[^"]*"' | sed 's/"access_token":"//;s/"//')
+            curl -sf -X PUT \
+              "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/collector-messaging-node-nats-streaming.txt" \
+              -H "Authorization: Bearer $IAM_TOKEN" \
+              -H "Content-Type: text/plain" \
+              --data-binary "$(echo "$TEST_FILES" | tr ' ' '\n' | sort)" \
+              && echo "Uploaded test list for collector-messaging-node-nats-streaming → test-results/$GIT_COMMIT/collector-messaging-node-nats-streaming.txt" \
+              || echo "WARNING: Failed to upload test list for collector-messaging-node-nats-streaming (non-fatal)"
+            NODE_MAJOR="${node_version%%.*}"
+            if [ "$NODE_MAJOR" != "24" ]; then
+              echo "Skip: lcov upload — not the development node major version ($NODE_MAJOR != 24)"
+            else
+              LCOV_FILE="coverage/collector-messaging-node-nats-streaming/lcov.info"
+              if [ -f "$LCOV_FILE" ]; then
+                curl -sf -X PUT \
+                  "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/coverage/collector-messaging-node-nats-streaming/lcov.info" \
+                  -H "Authorization: Bearer $IAM_TOKEN" \
+                  -H "Content-Type: text/plain" \
+                  --data-binary @"$LCOV_FILE" \
+                  && echo "Uploaded lcov for collector-messaging-node-nats-streaming → test-results/$GIT_COMMIT/coverage/collector-messaging-node-nats-streaming/lcov.info" \
+                  || echo "WARNING: Failed to upload lcov for collector-messaging-node-nats-streaming (non-fatal)"
+              else
+                echo "WARNING: lcov not found at $LCOV_FILE — skipping lcov upload"
+              fi
+            fi
+          else
+            echo "WARNING: COS credentials or git commit unavailable — skipping uploads"
+          fi
+
+
+          # report commit status to GitHub
+          GH_TOKEN="$(get_secret gh-public-token)"
+          GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
+          PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -n "$GIT_COMMIT" ]; then
+            STATUS="success"
+            if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
+            CURL_RESPONSE=$(curl -s -w "\n%{http_code}" \
+              -X POST "https://api.github.com/repos/instana/nodejs/statuses/$GIT_COMMIT" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
+            CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
+            CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
+            if [ "$CURL_HTTP" = "201" ]; then
+              echo "Commit status set to '$STATUS' for $GIT_COMMIT."
+            else
+              echo "WARNING: Failed to set commit status (non-fatal). HTTP $CURL_HTTP: $CURL_BODY"
+            fi
+          else
+            echo "WARNING: commit-id not set — skipping commit status."
+          fi
+          exit $LAST_EXIT
+      - name: sign-artifact
+        when: 'false'
+      - name: build-artifact
+        when: 'false'
+      - name: scan-artifact
+        when: 'false'
+  code-build-collector-messaging-node-rdkafka-1:
+    from: code-build
+    displayName: node-rdkafka-1
+    runtimeClassName: large
+    include:
+      - dind
+    steps:
+      - name: unit-test
+        displayName: node-rdkafka-1
+        image: mirror.gcr.io/library/node:24
+        include:
+          - docker-socket
+        script: |-
+          #!/usr/bin/env bash
+          set -eo pipefail
+
+          node_version="${node_version:-$(get_env node-version "$(get_env NODE_VERSION "")")}"
+          REPO_DIR="$WORKSPACE/$(load_repo app-repo path)"
+          cd "$REPO_DIR"
+
+          # install docker client
+          CODENAME=$(. /etc/os-release; echo "$VERSION_CODENAME")
+          ARCH=$(dpkg --print-architecture)
+          apt-get update -qq && apt-get install -y -qq ca-certificates curl gnupg netcat-openbsd socat
+          install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+          chmod a+r /etc/apt/keyrings/docker.gpg
+          echo "deb [arch=${ARCH} signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/debian ${CODENAME} stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
+          apt-get update -qq && apt-get install -y -qq docker-ce-cli
+          timeout 30 bash -c 'until [ -S /var/run/docker.sock ]; do sleep 1; done'
+
+          docker_pull_retry() {
+            local img="$1"
+            local platform="${2:-}"
+            local platform_flag=""
+            [ -n "$platform" ] && platform_flag="--platform $platform"
+            for i in {1..3}; do
+              docker pull $platform_flag "$img" && break || {
+                if [ "$i" -eq 3 ]; then
+                  echo "ERROR: Failed to pull $img after 3 attempts"
+                  exit 1
+                fi
+                echo "Pull failed for $img, retrying in 5s (attempt $i/3)..."
+                sleep 5
+              }
+            done
+          }
+
+          # start network-filter sidecar
+          FILTER_CTR="network-filter-collector-messaging-node-rdkafka-1-$$"
+          cleanup() {
+            docker rm -f "$FILTER_CTR" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ALLOWED_DOMAINS="registry.npmjs.org,registry.npmjs.com,npmjs.org,npmjs.com,raw.githubusercontent.com,github.com,api.github.com,objects.githubusercontent.com,release-assets.githubusercontent.com,nodejs.org,iam.cloud.ibm.com,s3.eu-de.cloud-object-storage.appdomain.cloud,binaries.prisma.sh,cdn.sheetjs.com"
+
+          docker_pull_retry "mirror.gcr.io/monadicalsas/network-filter:v0.3.0"
+          docker run --detach --name "$FILTER_CTR" \
+            --cap-add NET_ADMIN \
+            --env ALLOWED_DOMAINS="$ALLOWED_DOMAINS" \
+            mirror.gcr.io/monadicalsas/network-filter:v0.3.0
+
+          elapsed=0
+          until docker logs "$FILTER_CTR" 2>&1 | grep -qi "iptables"; do
+            elapsed=$((elapsed + 1))
+            if [ "$elapsed" -ge 30 ]; then
+              echo "ERROR: network-filter did not become ready within 30s"
+              docker logs "$FILTER_CTR" 2>&1 || true
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "network-filter ready after ${elapsed}s"
+
+          # build socat-fwd image (needed to forward ports into FILTER_CTR netns)
+          docker_pull_retry "mirror.gcr.io/library/alpine:3"
+          docker build -t socat-fwd - <<'DOCKERFILE'
+          FROM mirror.gcr.io/library/alpine:3
+          RUN apk add --no-cache socat netcat-openbsd
+          ENTRYPOINT ["socat"]
+          DOCKERFILE
+
+          # create isolated network
+          docker network create --internal offline-net
+          docker network connect offline-net "$FILTER_CTR"
+
+          NODE_MAJOR="${node_version%%.*}"
+          NODE_IMAGE="mirror.gcr.io/library/node:${NODE_MAJOR:-24}"
+          docker_pull_retry "$NODE_IMAGE"
+
+          echo "Running npm install & test folder setup inside filtered container..."
+          docker run --rm \
+            --network "container:${FILTER_CTR}" \
+            --volume "$REPO_DIR:/work" \
+            --workdir /work \
+            "$NODE_IMAGE" \
+            bash -c "bash bin/install-npm.sh && npm install --loglevel warn --ignore-scripts && node bin/create-version-test-folders.js"
+
+          # start zookeeper
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-zookeeper:7.9.4"
+          docker run -d --network offline-net --name zookeeper \
+            -e ZOOKEEPER_CLIENT_PORT="2181" \
+            "mirror.gcr.io/confluentinc/cp-zookeeper:7.9.4"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' zookeeper)
+          socat TCP-LISTEN:2181,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:2181 &
+          socat TCP6-LISTEN:2181,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:2181 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-zookeeper-2181-$$" \
+              socat-fwd \
+              TCP-LISTEN:2181,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:2181
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 2181 2>/dev/null; do sleep 1; done'
+          fi
+          timeout 60 bash -c \
+            'until nc -z 127.0.0.1 2181 2>/dev/null; do sleep 2; done'
+
+          # start kafka
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          docker run -d --network offline-net --name kafka \
+            -e KAFKA_BROKER_ID="1" \
+            -e KAFKA_ZOOKEEPER_CONNECT="zookeeper:2181" \
+            -e KAFKA_ADVERTISED_LISTENERS="PLAINTEXT://127.0.0.1:29092,EXTERNAL://127.0.0.1:9092" \
+            -e KAFKA_LISTENERS="EXTERNAL://:9092,PLAINTEXT://:29092" \
+            -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR="1" \
+            -e KAFKA_DEFAULT_REPLICATION_FACTOR="1" \
+            -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP="PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,EXTERNAL:PLAINTEXT" \
+            "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' kafka)
+          socat TCP-LISTEN:9092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:9092 &
+          socat TCP6-LISTEN:9092,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:9092 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-kafka-9092-$$" \
+              socat-fwd \
+              TCP-LISTEN:9092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:9092
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 9092 2>/dev/null; do sleep 1; done'
+          fi
+          socat TCP-LISTEN:29092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:29092 &
+          socat TCP6-LISTEN:29092,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:29092 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-kafka-29092-$$" \
+              socat-fwd \
+              TCP-LISTEN:29092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:29092
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 29092 2>/dev/null; do sleep 1; done'
+          fi
+          timeout 120 bash -c \
+            'until nc -z 127.0.0.1 9092 2>/dev/null; do sleep 3; done'
+
+          # start kafka-topics
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          docker run -d --network offline-net --name kafka-topics \
+            --entrypoint "/bin/bash" \
+            "mirror.gcr.io/confluentinc/cp-kafka:7.9.4" "-lc" "kafka_server=\"0.0.0.0:9092\"; kafka_topics=\"test test-topic test-batch-topic rdkafka-topic confluent-kafka-topic platformatic-kafka-topic\"; until kafka-topics --bootstrap-server \"$kafka_server\" --list >/dev/null 2>&1; do echo 'waiting for Kafka...'; sleep 2; done; for t in $kafka_topics; do kafka-topics --bootstrap-server \"$kafka_server\" --create --if-not-exists --topic \"$t\"; done; echo 'All topics created.'"
+          sleep 120
+
+          # collect test files
+          TEST_FILES=$(cd packages/collector && find \
+            test/integration/currencies/messaging/node-rdkafka/_v3.6.1/withDeliveryCbAndStandardProducer \
+            -name '*.test.js' \
+            -not -path '*/node_modules/*' \
+            | sort | tr '\n' ' ')
+
+          if [ -z "$TEST_FILES" ]; then
+            echo 'WARNING: No test files found for node-rdkafka-1 — skipping.'
+            exit 0
+          fi
+
+          RUN_ESM="$(get_env RUN_ESM "")"
+          retry=1
+          while [ $retry -le 2 ]; do
+            LAST_EXIT=0
+            docker run --rm \
+              --network "container:${FILTER_CTR}" \
+              --volume "$REPO_DIR:/work" \
+              --workdir /work \
+              --env CI=true \
+              --env RUN_ESM="$RUN_ESM" \
+              --env TEST_FILES="$TEST_FILES" \
+              "$NODE_IMAGE" \
+              npm run coverage-ci --npm_command="test:ci:collector" --report_dir="collector-messaging-node-rdkafka-1" || LAST_EXIT=$?
+            if [ $LAST_EXIT -eq 0 ]; then
+              break
+            fi
+            echo "Attempt $retry failed with exit code $LAST_EXIT — retrying..."
+            retry=$((retry + 1))
+          done
+          # Cleanup filter container so host has direct connectivity for uploads
+          cleanup
+          trap - EXIT
+
+
+          # upload executed test files + lcov coverage report to COS
+          COS_API_KEY="$(get_secret ibm-object-storage-api-key)"
+          GIT_COMMIT="$(get_env commit-id "")"
+          if [ -n "$COS_API_KEY" ] && [ -n "$GIT_COMMIT" ]; then
+            IAM_TOKEN=$(curl -sf -X POST "https://iam.cloud.ibm.com/identity/token" \
+              -H "Content-Type: application/x-www-form-urlencoded" \
+              -d "grant_type=urn:ibm:params:oauth:grant-type:apikey&apikey=$COS_API_KEY" \
+              | grep -o '"access_token":"[^"]*"' | sed 's/"access_token":"//;s/"//')
+            curl -sf -X PUT \
+              "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/collector-messaging-node-rdkafka-1.txt" \
+              -H "Authorization: Bearer $IAM_TOKEN" \
+              -H "Content-Type: text/plain" \
+              --data-binary "$(echo "$TEST_FILES" | tr ' ' '\n' | sort)" \
+              && echo "Uploaded test list for collector-messaging-node-rdkafka-1 → test-results/$GIT_COMMIT/collector-messaging-node-rdkafka-1.txt" \
+              || echo "WARNING: Failed to upload test list for collector-messaging-node-rdkafka-1 (non-fatal)"
+            NODE_MAJOR="${node_version%%.*}"
+            if [ "$NODE_MAJOR" != "24" ]; then
+              echo "Skip: lcov upload — not the development node major version ($NODE_MAJOR != 24)"
+            else
+              LCOV_FILE="coverage/collector-messaging-node-rdkafka-1/lcov.info"
+              if [ -f "$LCOV_FILE" ]; then
+                curl -sf -X PUT \
+                  "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/coverage/collector-messaging-node-rdkafka-1/lcov.info" \
+                  -H "Authorization: Bearer $IAM_TOKEN" \
+                  -H "Content-Type: text/plain" \
+                  --data-binary @"$LCOV_FILE" \
+                  && echo "Uploaded lcov for collector-messaging-node-rdkafka-1 → test-results/$GIT_COMMIT/coverage/collector-messaging-node-rdkafka-1/lcov.info" \
+                  || echo "WARNING: Failed to upload lcov for collector-messaging-node-rdkafka-1 (non-fatal)"
+              else
+                echo "WARNING: lcov not found at $LCOV_FILE — skipping lcov upload"
+              fi
+            fi
+          else
+            echo "WARNING: COS credentials or git commit unavailable — skipping uploads"
+          fi
+
+
+          # report commit status to GitHub
+          GH_TOKEN="$(get_secret gh-public-token)"
+          GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
+          PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -n "$GIT_COMMIT" ]; then
+            STATUS="success"
+            if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
+            CURL_RESPONSE=$(curl -s -w "\n%{http_code}" \
+              -X POST "https://api.github.com/repos/instana/nodejs/statuses/$GIT_COMMIT" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
+            CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
+            CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
+            if [ "$CURL_HTTP" = "201" ]; then
+              echo "Commit status set to '$STATUS' for $GIT_COMMIT."
+            else
+              echo "WARNING: Failed to set commit status (non-fatal). HTTP $CURL_HTTP: $CURL_BODY"
+            fi
+          else
+            echo "WARNING: commit-id not set — skipping commit status."
+          fi
+          exit $LAST_EXIT
+      - name: sign-artifact
+        when: 'false'
+      - name: build-artifact
+        when: 'false'
+      - name: scan-artifact
+        when: 'false'
+  code-build-collector-messaging-node-rdkafka-2:
+    from: code-build
+    displayName: node-rdkafka-2
+    runtimeClassName: large
+    include:
+      - dind
+    steps:
+      - name: unit-test
+        displayName: node-rdkafka-2
+        image: mirror.gcr.io/library/node:24
+        include:
+          - docker-socket
+        script: |-
+          #!/usr/bin/env bash
+          set -eo pipefail
+
+          node_version="${node_version:-$(get_env node-version "$(get_env NODE_VERSION "")")}"
+          REPO_DIR="$WORKSPACE/$(load_repo app-repo path)"
+          cd "$REPO_DIR"
+
+          # install docker client
+          CODENAME=$(. /etc/os-release; echo "$VERSION_CODENAME")
+          ARCH=$(dpkg --print-architecture)
+          apt-get update -qq && apt-get install -y -qq ca-certificates curl gnupg netcat-openbsd socat
+          install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+          chmod a+r /etc/apt/keyrings/docker.gpg
+          echo "deb [arch=${ARCH} signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/debian ${CODENAME} stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
+          apt-get update -qq && apt-get install -y -qq docker-ce-cli
+          timeout 30 bash -c 'until [ -S /var/run/docker.sock ]; do sleep 1; done'
+
+          docker_pull_retry() {
+            local img="$1"
+            local platform="${2:-}"
+            local platform_flag=""
+            [ -n "$platform" ] && platform_flag="--platform $platform"
+            for i in {1..3}; do
+              docker pull $platform_flag "$img" && break || {
+                if [ "$i" -eq 3 ]; then
+                  echo "ERROR: Failed to pull $img after 3 attempts"
+                  exit 1
+                fi
+                echo "Pull failed for $img, retrying in 5s (attempt $i/3)..."
+                sleep 5
+              }
+            done
+          }
+
+          # start network-filter sidecar
+          FILTER_CTR="network-filter-collector-messaging-node-rdkafka-2-$$"
+          cleanup() {
+            docker rm -f "$FILTER_CTR" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ALLOWED_DOMAINS="registry.npmjs.org,registry.npmjs.com,npmjs.org,npmjs.com,raw.githubusercontent.com,github.com,api.github.com,objects.githubusercontent.com,release-assets.githubusercontent.com,nodejs.org,iam.cloud.ibm.com,s3.eu-de.cloud-object-storage.appdomain.cloud,binaries.prisma.sh,cdn.sheetjs.com"
+
+          docker_pull_retry "mirror.gcr.io/monadicalsas/network-filter:v0.3.0"
+          docker run --detach --name "$FILTER_CTR" \
+            --cap-add NET_ADMIN \
+            --env ALLOWED_DOMAINS="$ALLOWED_DOMAINS" \
+            mirror.gcr.io/monadicalsas/network-filter:v0.3.0
+
+          elapsed=0
+          until docker logs "$FILTER_CTR" 2>&1 | grep -qi "iptables"; do
+            elapsed=$((elapsed + 1))
+            if [ "$elapsed" -ge 30 ]; then
+              echo "ERROR: network-filter did not become ready within 30s"
+              docker logs "$FILTER_CTR" 2>&1 || true
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "network-filter ready after ${elapsed}s"
+
+          # build socat-fwd image (needed to forward ports into FILTER_CTR netns)
+          docker_pull_retry "mirror.gcr.io/library/alpine:3"
+          docker build -t socat-fwd - <<'DOCKERFILE'
+          FROM mirror.gcr.io/library/alpine:3
+          RUN apk add --no-cache socat netcat-openbsd
+          ENTRYPOINT ["socat"]
+          DOCKERFILE
+
+          # create isolated network
+          docker network create --internal offline-net
+          docker network connect offline-net "$FILTER_CTR"
+
+          NODE_MAJOR="${node_version%%.*}"
+          NODE_IMAGE="mirror.gcr.io/library/node:${NODE_MAJOR:-24}"
+          docker_pull_retry "$NODE_IMAGE"
+
+          echo "Running npm install & test folder setup inside filtered container..."
+          docker run --rm \
+            --network "container:${FILTER_CTR}" \
+            --volume "$REPO_DIR:/work" \
+            --workdir /work \
+            "$NODE_IMAGE" \
+            bash -c "bash bin/install-npm.sh && npm install --loglevel warn --ignore-scripts && node bin/create-version-test-folders.js"
+
+          # start zookeeper
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-zookeeper:7.9.4"
+          docker run -d --network offline-net --name zookeeper \
+            -e ZOOKEEPER_CLIENT_PORT="2181" \
+            "mirror.gcr.io/confluentinc/cp-zookeeper:7.9.4"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' zookeeper)
+          socat TCP-LISTEN:2181,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:2181 &
+          socat TCP6-LISTEN:2181,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:2181 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-zookeeper-2181-$$" \
+              socat-fwd \
+              TCP-LISTEN:2181,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:2181
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 2181 2>/dev/null; do sleep 1; done'
+          fi
+          timeout 60 bash -c \
+            'until nc -z 127.0.0.1 2181 2>/dev/null; do sleep 2; done'
+
+          # start kafka
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          docker run -d --network offline-net --name kafka \
+            -e KAFKA_BROKER_ID="1" \
+            -e KAFKA_ZOOKEEPER_CONNECT="zookeeper:2181" \
+            -e KAFKA_ADVERTISED_LISTENERS="PLAINTEXT://127.0.0.1:29092,EXTERNAL://127.0.0.1:9092" \
+            -e KAFKA_LISTENERS="EXTERNAL://:9092,PLAINTEXT://:29092" \
+            -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR="1" \
+            -e KAFKA_DEFAULT_REPLICATION_FACTOR="1" \
+            -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP="PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,EXTERNAL:PLAINTEXT" \
+            "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' kafka)
+          socat TCP-LISTEN:9092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:9092 &
+          socat TCP6-LISTEN:9092,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:9092 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-kafka-9092-$$" \
+              socat-fwd \
+              TCP-LISTEN:9092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:9092
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 9092 2>/dev/null; do sleep 1; done'
+          fi
+          socat TCP-LISTEN:29092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:29092 &
+          socat TCP6-LISTEN:29092,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:29092 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-kafka-29092-$$" \
+              socat-fwd \
+              TCP-LISTEN:29092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:29092
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 29092 2>/dev/null; do sleep 1; done'
+          fi
+          timeout 120 bash -c \
+            'until nc -z 127.0.0.1 9092 2>/dev/null; do sleep 3; done'
+
+          # start kafka-topics
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          docker run -d --network offline-net --name kafka-topics \
+            --entrypoint "/bin/bash" \
+            "mirror.gcr.io/confluentinc/cp-kafka:7.9.4" "-lc" "kafka_server=\"0.0.0.0:9092\"; kafka_topics=\"test test-topic test-batch-topic rdkafka-topic confluent-kafka-topic platformatic-kafka-topic\"; until kafka-topics --bootstrap-server \"$kafka_server\" --list >/dev/null 2>&1; do echo 'waiting for Kafka...'; sleep 2; done; for t in $kafka_topics; do kafka-topics --bootstrap-server \"$kafka_server\" --create --if-not-exists --topic \"$t\"; done; echo 'All topics created.'"
+          sleep 120
+
+          # collect test files
+          TEST_FILES=$(cd packages/collector && find \
+            test/integration/currencies/messaging/node-rdkafka/_v3.6.1/withDeliveryCbAndStreamProducer \
+            -name '*.test.js' \
+            -not -path '*/node_modules/*' \
+            | sort | tr '\n' ' ')
+
+          if [ -z "$TEST_FILES" ]; then
+            echo 'WARNING: No test files found for node-rdkafka-2 — skipping.'
+            exit 0
+          fi
+
+          RUN_ESM="$(get_env RUN_ESM "")"
+          retry=1
+          while [ $retry -le 2 ]; do
+            LAST_EXIT=0
+            docker run --rm \
+              --network "container:${FILTER_CTR}" \
+              --volume "$REPO_DIR:/work" \
+              --workdir /work \
+              --env CI=true \
+              --env RUN_ESM="$RUN_ESM" \
+              --env TEST_FILES="$TEST_FILES" \
+              "$NODE_IMAGE" \
+              npm run coverage-ci --npm_command="test:ci:collector" --report_dir="collector-messaging-node-rdkafka-2" || LAST_EXIT=$?
+            if [ $LAST_EXIT -eq 0 ]; then
+              break
+            fi
+            echo "Attempt $retry failed with exit code $LAST_EXIT — retrying..."
+            retry=$((retry + 1))
+          done
+          # Cleanup filter container so host has direct connectivity for uploads
+          cleanup
+          trap - EXIT
+
+
+          # upload executed test files + lcov coverage report to COS
+          COS_API_KEY="$(get_secret ibm-object-storage-api-key)"
+          GIT_COMMIT="$(get_env commit-id "")"
+          if [ -n "$COS_API_KEY" ] && [ -n "$GIT_COMMIT" ]; then
+            IAM_TOKEN=$(curl -sf -X POST "https://iam.cloud.ibm.com/identity/token" \
+              -H "Content-Type: application/x-www-form-urlencoded" \
+              -d "grant_type=urn:ibm:params:oauth:grant-type:apikey&apikey=$COS_API_KEY" \
+              | grep -o '"access_token":"[^"]*"' | sed 's/"access_token":"//;s/"//')
+            curl -sf -X PUT \
+              "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/collector-messaging-node-rdkafka-2.txt" \
+              -H "Authorization: Bearer $IAM_TOKEN" \
+              -H "Content-Type: text/plain" \
+              --data-binary "$(echo "$TEST_FILES" | tr ' ' '\n' | sort)" \
+              && echo "Uploaded test list for collector-messaging-node-rdkafka-2 → test-results/$GIT_COMMIT/collector-messaging-node-rdkafka-2.txt" \
+              || echo "WARNING: Failed to upload test list for collector-messaging-node-rdkafka-2 (non-fatal)"
+            NODE_MAJOR="${node_version%%.*}"
+            if [ "$NODE_MAJOR" != "24" ]; then
+              echo "Skip: lcov upload — not the development node major version ($NODE_MAJOR != 24)"
+            else
+              LCOV_FILE="coverage/collector-messaging-node-rdkafka-2/lcov.info"
+              if [ -f "$LCOV_FILE" ]; then
+                curl -sf -X PUT \
+                  "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/coverage/collector-messaging-node-rdkafka-2/lcov.info" \
+                  -H "Authorization: Bearer $IAM_TOKEN" \
+                  -H "Content-Type: text/plain" \
+                  --data-binary @"$LCOV_FILE" \
+                  && echo "Uploaded lcov for collector-messaging-node-rdkafka-2 → test-results/$GIT_COMMIT/coverage/collector-messaging-node-rdkafka-2/lcov.info" \
+                  || echo "WARNING: Failed to upload lcov for collector-messaging-node-rdkafka-2 (non-fatal)"
+              else
+                echo "WARNING: lcov not found at $LCOV_FILE — skipping lcov upload"
+              fi
+            fi
+          else
+            echo "WARNING: COS credentials or git commit unavailable — skipping uploads"
+          fi
+
+
+          # report commit status to GitHub
+          GH_TOKEN="$(get_secret gh-public-token)"
+          GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
+          PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -n "$GIT_COMMIT" ]; then
+            STATUS="success"
+            if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
+            CURL_RESPONSE=$(curl -s -w "\n%{http_code}" \
+              -X POST "https://api.github.com/repos/instana/nodejs/statuses/$GIT_COMMIT" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
+            CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
+            CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
+            if [ "$CURL_HTTP" = "201" ]; then
+              echo "Commit status set to '$STATUS' for $GIT_COMMIT."
+            else
+              echo "WARNING: Failed to set commit status (non-fatal). HTTP $CURL_HTTP: $CURL_BODY"
+            fi
+          else
+            echo "WARNING: commit-id not set — skipping commit status."
+          fi
+          exit $LAST_EXIT
+      - name: sign-artifact
+        when: 'false'
+      - name: build-artifact
+        when: 'false'
+      - name: scan-artifact
+        when: 'false'
+  code-build-collector-messaging-node-rdkafka-3:
+    from: code-build
+    displayName: node-rdkafka-3
+    runtimeClassName: large
+    include:
+      - dind
+    steps:
+      - name: unit-test
+        displayName: node-rdkafka-3
+        image: mirror.gcr.io/library/node:24
+        include:
+          - docker-socket
+        script: |-
+          #!/usr/bin/env bash
+          set -eo pipefail
+
+          node_version="${node_version:-$(get_env node-version "$(get_env NODE_VERSION "")")}"
+          REPO_DIR="$WORKSPACE/$(load_repo app-repo path)"
+          cd "$REPO_DIR"
+
+          # install docker client
+          CODENAME=$(. /etc/os-release; echo "$VERSION_CODENAME")
+          ARCH=$(dpkg --print-architecture)
+          apt-get update -qq && apt-get install -y -qq ca-certificates curl gnupg netcat-openbsd socat
+          install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+          chmod a+r /etc/apt/keyrings/docker.gpg
+          echo "deb [arch=${ARCH} signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/debian ${CODENAME} stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
+          apt-get update -qq && apt-get install -y -qq docker-ce-cli
+          timeout 30 bash -c 'until [ -S /var/run/docker.sock ]; do sleep 1; done'
+
+          docker_pull_retry() {
+            local img="$1"
+            local platform="${2:-}"
+            local platform_flag=""
+            [ -n "$platform" ] && platform_flag="--platform $platform"
+            for i in {1..3}; do
+              docker pull $platform_flag "$img" && break || {
+                if [ "$i" -eq 3 ]; then
+                  echo "ERROR: Failed to pull $img after 3 attempts"
+                  exit 1
+                fi
+                echo "Pull failed for $img, retrying in 5s (attempt $i/3)..."
+                sleep 5
+              }
+            done
+          }
+
+          # start network-filter sidecar
+          FILTER_CTR="network-filter-collector-messaging-node-rdkafka-3-$$"
+          cleanup() {
+            docker rm -f "$FILTER_CTR" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ALLOWED_DOMAINS="registry.npmjs.org,registry.npmjs.com,npmjs.org,npmjs.com,raw.githubusercontent.com,github.com,api.github.com,objects.githubusercontent.com,release-assets.githubusercontent.com,nodejs.org,iam.cloud.ibm.com,s3.eu-de.cloud-object-storage.appdomain.cloud,binaries.prisma.sh,cdn.sheetjs.com"
+
+          docker_pull_retry "mirror.gcr.io/monadicalsas/network-filter:v0.3.0"
+          docker run --detach --name "$FILTER_CTR" \
+            --cap-add NET_ADMIN \
+            --env ALLOWED_DOMAINS="$ALLOWED_DOMAINS" \
+            mirror.gcr.io/monadicalsas/network-filter:v0.3.0
+
+          elapsed=0
+          until docker logs "$FILTER_CTR" 2>&1 | grep -qi "iptables"; do
+            elapsed=$((elapsed + 1))
+            if [ "$elapsed" -ge 30 ]; then
+              echo "ERROR: network-filter did not become ready within 30s"
+              docker logs "$FILTER_CTR" 2>&1 || true
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "network-filter ready after ${elapsed}s"
+
+          # build socat-fwd image (needed to forward ports into FILTER_CTR netns)
+          docker_pull_retry "mirror.gcr.io/library/alpine:3"
+          docker build -t socat-fwd - <<'DOCKERFILE'
+          FROM mirror.gcr.io/library/alpine:3
+          RUN apk add --no-cache socat netcat-openbsd
+          ENTRYPOINT ["socat"]
+          DOCKERFILE
+
+          # create isolated network
+          docker network create --internal offline-net
+          docker network connect offline-net "$FILTER_CTR"
+
+          NODE_MAJOR="${node_version%%.*}"
+          NODE_IMAGE="mirror.gcr.io/library/node:${NODE_MAJOR:-24}"
+          docker_pull_retry "$NODE_IMAGE"
+
+          echo "Running npm install & test folder setup inside filtered container..."
+          docker run --rm \
+            --network "container:${FILTER_CTR}" \
+            --volume "$REPO_DIR:/work" \
+            --workdir /work \
+            "$NODE_IMAGE" \
+            bash -c "bash bin/install-npm.sh && npm install --loglevel warn --ignore-scripts && node bin/create-version-test-folders.js"
+
+          # start zookeeper
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-zookeeper:7.9.4"
+          docker run -d --network offline-net --name zookeeper \
+            -e ZOOKEEPER_CLIENT_PORT="2181" \
+            "mirror.gcr.io/confluentinc/cp-zookeeper:7.9.4"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' zookeeper)
+          socat TCP-LISTEN:2181,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:2181 &
+          socat TCP6-LISTEN:2181,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:2181 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-zookeeper-2181-$$" \
+              socat-fwd \
+              TCP-LISTEN:2181,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:2181
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 2181 2>/dev/null; do sleep 1; done'
+          fi
+          timeout 60 bash -c \
+            'until nc -z 127.0.0.1 2181 2>/dev/null; do sleep 2; done'
+
+          # start kafka
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          docker run -d --network offline-net --name kafka \
+            -e KAFKA_BROKER_ID="1" \
+            -e KAFKA_ZOOKEEPER_CONNECT="zookeeper:2181" \
+            -e KAFKA_ADVERTISED_LISTENERS="PLAINTEXT://127.0.0.1:29092,EXTERNAL://127.0.0.1:9092" \
+            -e KAFKA_LISTENERS="EXTERNAL://:9092,PLAINTEXT://:29092" \
+            -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR="1" \
+            -e KAFKA_DEFAULT_REPLICATION_FACTOR="1" \
+            -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP="PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,EXTERNAL:PLAINTEXT" \
+            "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' kafka)
+          socat TCP-LISTEN:9092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:9092 &
+          socat TCP6-LISTEN:9092,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:9092 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-kafka-9092-$$" \
+              socat-fwd \
+              TCP-LISTEN:9092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:9092
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 9092 2>/dev/null; do sleep 1; done'
+          fi
+          socat TCP-LISTEN:29092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:29092 &
+          socat TCP6-LISTEN:29092,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:29092 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-kafka-29092-$$" \
+              socat-fwd \
+              TCP-LISTEN:29092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:29092
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 29092 2>/dev/null; do sleep 1; done'
+          fi
+          timeout 120 bash -c \
+            'until nc -z 127.0.0.1 9092 2>/dev/null; do sleep 3; done'
+
+          # start kafka-topics
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          docker run -d --network offline-net --name kafka-topics \
+            --entrypoint "/bin/bash" \
+            "mirror.gcr.io/confluentinc/cp-kafka:7.9.4" "-lc" "kafka_server=\"0.0.0.0:9092\"; kafka_topics=\"test test-topic test-batch-topic rdkafka-topic confluent-kafka-topic platformatic-kafka-topic\"; until kafka-topics --bootstrap-server \"$kafka_server\" --list >/dev/null 2>&1; do echo 'waiting for Kafka...'; sleep 2; done; for t in $kafka_topics; do kafka-topics --bootstrap-server \"$kafka_server\" --create --if-not-exists --topic \"$t\"; done; echo 'All topics created.'"
+          sleep 120
+
+          # collect test files
+          TEST_FILES=$(cd packages/collector && find \
+            test/integration/currencies/messaging/node-rdkafka/_v3.6.1/withoutDeliveryCbAndStandardProducer \
+            -name '*.test.js' \
+            -not -path '*/node_modules/*' \
+            | sort | tr '\n' ' ')
+
+          if [ -z "$TEST_FILES" ]; then
+            echo 'WARNING: No test files found for node-rdkafka-3 — skipping.'
+            exit 0
+          fi
+
+          RUN_ESM="$(get_env RUN_ESM "")"
+          retry=1
+          while [ $retry -le 2 ]; do
+            LAST_EXIT=0
+            docker run --rm \
+              --network "container:${FILTER_CTR}" \
+              --volume "$REPO_DIR:/work" \
+              --workdir /work \
+              --env CI=true \
+              --env RUN_ESM="$RUN_ESM" \
+              --env TEST_FILES="$TEST_FILES" \
+              "$NODE_IMAGE" \
+              npm run coverage-ci --npm_command="test:ci:collector" --report_dir="collector-messaging-node-rdkafka-3" || LAST_EXIT=$?
+            if [ $LAST_EXIT -eq 0 ]; then
+              break
+            fi
+            echo "Attempt $retry failed with exit code $LAST_EXIT — retrying..."
+            retry=$((retry + 1))
+          done
+          # Cleanup filter container so host has direct connectivity for uploads
+          cleanup
+          trap - EXIT
+
+
+          # upload executed test files + lcov coverage report to COS
+          COS_API_KEY="$(get_secret ibm-object-storage-api-key)"
+          GIT_COMMIT="$(get_env commit-id "")"
+          if [ -n "$COS_API_KEY" ] && [ -n "$GIT_COMMIT" ]; then
+            IAM_TOKEN=$(curl -sf -X POST "https://iam.cloud.ibm.com/identity/token" \
+              -H "Content-Type: application/x-www-form-urlencoded" \
+              -d "grant_type=urn:ibm:params:oauth:grant-type:apikey&apikey=$COS_API_KEY" \
+              | grep -o '"access_token":"[^"]*"' | sed 's/"access_token":"//;s/"//')
+            curl -sf -X PUT \
+              "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/collector-messaging-node-rdkafka-3.txt" \
+              -H "Authorization: Bearer $IAM_TOKEN" \
+              -H "Content-Type: text/plain" \
+              --data-binary "$(echo "$TEST_FILES" | tr ' ' '\n' | sort)" \
+              && echo "Uploaded test list for collector-messaging-node-rdkafka-3 → test-results/$GIT_COMMIT/collector-messaging-node-rdkafka-3.txt" \
+              || echo "WARNING: Failed to upload test list for collector-messaging-node-rdkafka-3 (non-fatal)"
+            NODE_MAJOR="${node_version%%.*}"
+            if [ "$NODE_MAJOR" != "24" ]; then
+              echo "Skip: lcov upload — not the development node major version ($NODE_MAJOR != 24)"
+            else
+              LCOV_FILE="coverage/collector-messaging-node-rdkafka-3/lcov.info"
+              if [ -f "$LCOV_FILE" ]; then
+                curl -sf -X PUT \
+                  "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/coverage/collector-messaging-node-rdkafka-3/lcov.info" \
+                  -H "Authorization: Bearer $IAM_TOKEN" \
+                  -H "Content-Type: text/plain" \
+                  --data-binary @"$LCOV_FILE" \
+                  && echo "Uploaded lcov for collector-messaging-node-rdkafka-3 → test-results/$GIT_COMMIT/coverage/collector-messaging-node-rdkafka-3/lcov.info" \
+                  || echo "WARNING: Failed to upload lcov for collector-messaging-node-rdkafka-3 (non-fatal)"
+              else
+                echo "WARNING: lcov not found at $LCOV_FILE — skipping lcov upload"
+              fi
+            fi
+          else
+            echo "WARNING: COS credentials or git commit unavailable — skipping uploads"
+          fi
+
+
+          # report commit status to GitHub
+          GH_TOKEN="$(get_secret gh-public-token)"
+          GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
+          PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -n "$GIT_COMMIT" ]; then
+            STATUS="success"
+            if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
+            CURL_RESPONSE=$(curl -s -w "\n%{http_code}" \
+              -X POST "https://api.github.com/repos/instana/nodejs/statuses/$GIT_COMMIT" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
+            CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
+            CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
+            if [ "$CURL_HTTP" = "201" ]; then
+              echo "Commit status set to '$STATUS' for $GIT_COMMIT."
+            else
+              echo "WARNING: Failed to set commit status (non-fatal). HTTP $CURL_HTTP: $CURL_BODY"
+            fi
+          else
+            echo "WARNING: commit-id not set — skipping commit status."
+          fi
+          exit $LAST_EXIT
+      - name: sign-artifact
+        when: 'false'
+      - name: build-artifact
+        when: 'false'
+      - name: scan-artifact
+        when: 'false'
+  code-build-collector-messaging-node-rdkafka-4:
+    from: code-build
+    displayName: node-rdkafka-4
+    runtimeClassName: large
+    include:
+      - dind
+    steps:
+      - name: unit-test
+        displayName: node-rdkafka-4
+        image: mirror.gcr.io/library/node:24
+        include:
+          - docker-socket
+        script: |-
+          #!/usr/bin/env bash
+          set -eo pipefail
+
+          node_version="${node_version:-$(get_env node-version "$(get_env NODE_VERSION "")")}"
+          REPO_DIR="$WORKSPACE/$(load_repo app-repo path)"
+          cd "$REPO_DIR"
+
+          # install docker client
+          CODENAME=$(. /etc/os-release; echo "$VERSION_CODENAME")
+          ARCH=$(dpkg --print-architecture)
+          apt-get update -qq && apt-get install -y -qq ca-certificates curl gnupg netcat-openbsd socat
+          install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+          chmod a+r /etc/apt/keyrings/docker.gpg
+          echo "deb [arch=${ARCH} signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/debian ${CODENAME} stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
+          apt-get update -qq && apt-get install -y -qq docker-ce-cli
+          timeout 30 bash -c 'until [ -S /var/run/docker.sock ]; do sleep 1; done'
+
+          docker_pull_retry() {
+            local img="$1"
+            local platform="${2:-}"
+            local platform_flag=""
+            [ -n "$platform" ] && platform_flag="--platform $platform"
+            for i in {1..3}; do
+              docker pull $platform_flag "$img" && break || {
+                if [ "$i" -eq 3 ]; then
+                  echo "ERROR: Failed to pull $img after 3 attempts"
+                  exit 1
+                fi
+                echo "Pull failed for $img, retrying in 5s (attempt $i/3)..."
+                sleep 5
+              }
+            done
+          }
+
+          # start network-filter sidecar
+          FILTER_CTR="network-filter-collector-messaging-node-rdkafka-4-$$"
+          cleanup() {
+            docker rm -f "$FILTER_CTR" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ALLOWED_DOMAINS="registry.npmjs.org,registry.npmjs.com,npmjs.org,npmjs.com,raw.githubusercontent.com,github.com,api.github.com,objects.githubusercontent.com,release-assets.githubusercontent.com,nodejs.org,iam.cloud.ibm.com,s3.eu-de.cloud-object-storage.appdomain.cloud,binaries.prisma.sh,cdn.sheetjs.com"
+
+          docker_pull_retry "mirror.gcr.io/monadicalsas/network-filter:v0.3.0"
+          docker run --detach --name "$FILTER_CTR" \
+            --cap-add NET_ADMIN \
+            --env ALLOWED_DOMAINS="$ALLOWED_DOMAINS" \
+            mirror.gcr.io/monadicalsas/network-filter:v0.3.0
+
+          elapsed=0
+          until docker logs "$FILTER_CTR" 2>&1 | grep -qi "iptables"; do
+            elapsed=$((elapsed + 1))
+            if [ "$elapsed" -ge 30 ]; then
+              echo "ERROR: network-filter did not become ready within 30s"
+              docker logs "$FILTER_CTR" 2>&1 || true
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "network-filter ready after ${elapsed}s"
+
+          # build socat-fwd image (needed to forward ports into FILTER_CTR netns)
+          docker_pull_retry "mirror.gcr.io/library/alpine:3"
+          docker build -t socat-fwd - <<'DOCKERFILE'
+          FROM mirror.gcr.io/library/alpine:3
+          RUN apk add --no-cache socat netcat-openbsd
+          ENTRYPOINT ["socat"]
+          DOCKERFILE
+
+          # create isolated network
+          docker network create --internal offline-net
+          docker network connect offline-net "$FILTER_CTR"
+
+          NODE_MAJOR="${node_version%%.*}"
+          NODE_IMAGE="mirror.gcr.io/library/node:${NODE_MAJOR:-24}"
+          docker_pull_retry "$NODE_IMAGE"
+
+          echo "Running npm install & test folder setup inside filtered container..."
+          docker run --rm \
+            --network "container:${FILTER_CTR}" \
+            --volume "$REPO_DIR:/work" \
+            --workdir /work \
+            "$NODE_IMAGE" \
+            bash -c "bash bin/install-npm.sh && npm install --loglevel warn --ignore-scripts && node bin/create-version-test-folders.js"
+
+          # start zookeeper
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-zookeeper:7.9.4"
+          docker run -d --network offline-net --name zookeeper \
+            -e ZOOKEEPER_CLIENT_PORT="2181" \
+            "mirror.gcr.io/confluentinc/cp-zookeeper:7.9.4"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' zookeeper)
+          socat TCP-LISTEN:2181,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:2181 &
+          socat TCP6-LISTEN:2181,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:2181 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-zookeeper-2181-$$" \
+              socat-fwd \
+              TCP-LISTEN:2181,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:2181
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 2181 2>/dev/null; do sleep 1; done'
+          fi
+          timeout 60 bash -c \
+            'until nc -z 127.0.0.1 2181 2>/dev/null; do sleep 2; done'
+
+          # start kafka
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          docker run -d --network offline-net --name kafka \
+            -e KAFKA_BROKER_ID="1" \
+            -e KAFKA_ZOOKEEPER_CONNECT="zookeeper:2181" \
+            -e KAFKA_ADVERTISED_LISTENERS="PLAINTEXT://127.0.0.1:29092,EXTERNAL://127.0.0.1:9092" \
+            -e KAFKA_LISTENERS="EXTERNAL://:9092,PLAINTEXT://:29092" \
+            -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR="1" \
+            -e KAFKA_DEFAULT_REPLICATION_FACTOR="1" \
+            -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP="PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,EXTERNAL:PLAINTEXT" \
+            "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' kafka)
+          socat TCP-LISTEN:9092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:9092 &
+          socat TCP6-LISTEN:9092,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:9092 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-kafka-9092-$$" \
+              socat-fwd \
+              TCP-LISTEN:9092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:9092
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 9092 2>/dev/null; do sleep 1; done'
+          fi
+          socat TCP-LISTEN:29092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:29092 &
+          socat TCP6-LISTEN:29092,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:29092 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-kafka-29092-$$" \
+              socat-fwd \
+              TCP-LISTEN:29092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:29092
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 29092 2>/dev/null; do sleep 1; done'
+          fi
+          timeout 120 bash -c \
+            'until nc -z 127.0.0.1 9092 2>/dev/null; do sleep 3; done'
+
+          # start kafka-topics
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          docker run -d --network offline-net --name kafka-topics \
+            --entrypoint "/bin/bash" \
+            "mirror.gcr.io/confluentinc/cp-kafka:7.9.4" "-lc" "kafka_server=\"0.0.0.0:9092\"; kafka_topics=\"test test-topic test-batch-topic rdkafka-topic confluent-kafka-topic platformatic-kafka-topic\"; until kafka-topics --bootstrap-server \"$kafka_server\" --list >/dev/null 2>&1; do echo 'waiting for Kafka...'; sleep 2; done; for t in $kafka_topics; do kafka-topics --bootstrap-server \"$kafka_server\" --create --if-not-exists --topic \"$t\"; done; echo 'All topics created.'"
+          sleep 120
+
+          # collect test files
+          TEST_FILES=$(cd packages/collector && find \
+            test/integration/currencies/messaging/node-rdkafka/_v3.6.1/withoutDeliveryCbAndStreamProducer \
+            -name '*.test.js' \
+            -not -path '*/node_modules/*' \
+            | sort | tr '\n' ' ')
+
+          if [ -z "$TEST_FILES" ]; then
+            echo 'WARNING: No test files found for node-rdkafka-4 — skipping.'
+            exit 0
+          fi
+
+          RUN_ESM="$(get_env RUN_ESM "")"
+          retry=1
+          while [ $retry -le 2 ]; do
+            LAST_EXIT=0
+            docker run --rm \
+              --network "container:${FILTER_CTR}" \
+              --volume "$REPO_DIR:/work" \
+              --workdir /work \
+              --env CI=true \
+              --env RUN_ESM="$RUN_ESM" \
+              --env TEST_FILES="$TEST_FILES" \
+              "$NODE_IMAGE" \
+              npm run coverage-ci --npm_command="test:ci:collector" --report_dir="collector-messaging-node-rdkafka-4" || LAST_EXIT=$?
+            if [ $LAST_EXIT -eq 0 ]; then
+              break
+            fi
+            echo "Attempt $retry failed with exit code $LAST_EXIT — retrying..."
+            retry=$((retry + 1))
+          done
+          # Cleanup filter container so host has direct connectivity for uploads
+          cleanup
+          trap - EXIT
+
+
+          # upload executed test files + lcov coverage report to COS
+          COS_API_KEY="$(get_secret ibm-object-storage-api-key)"
+          GIT_COMMIT="$(get_env commit-id "")"
+          if [ -n "$COS_API_KEY" ] && [ -n "$GIT_COMMIT" ]; then
+            IAM_TOKEN=$(curl -sf -X POST "https://iam.cloud.ibm.com/identity/token" \
+              -H "Content-Type: application/x-www-form-urlencoded" \
+              -d "grant_type=urn:ibm:params:oauth:grant-type:apikey&apikey=$COS_API_KEY" \
+              | grep -o '"access_token":"[^"]*"' | sed 's/"access_token":"//;s/"//')
+            curl -sf -X PUT \
+              "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/collector-messaging-node-rdkafka-4.txt" \
+              -H "Authorization: Bearer $IAM_TOKEN" \
+              -H "Content-Type: text/plain" \
+              --data-binary "$(echo "$TEST_FILES" | tr ' ' '\n' | sort)" \
+              && echo "Uploaded test list for collector-messaging-node-rdkafka-4 → test-results/$GIT_COMMIT/collector-messaging-node-rdkafka-4.txt" \
+              || echo "WARNING: Failed to upload test list for collector-messaging-node-rdkafka-4 (non-fatal)"
+            NODE_MAJOR="${node_version%%.*}"
+            if [ "$NODE_MAJOR" != "24" ]; then
+              echo "Skip: lcov upload — not the development node major version ($NODE_MAJOR != 24)"
+            else
+              LCOV_FILE="coverage/collector-messaging-node-rdkafka-4/lcov.info"
+              if [ -f "$LCOV_FILE" ]; then
+                curl -sf -X PUT \
+                  "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/coverage/collector-messaging-node-rdkafka-4/lcov.info" \
+                  -H "Authorization: Bearer $IAM_TOKEN" \
+                  -H "Content-Type: text/plain" \
+                  --data-binary @"$LCOV_FILE" \
+                  && echo "Uploaded lcov for collector-messaging-node-rdkafka-4 → test-results/$GIT_COMMIT/coverage/collector-messaging-node-rdkafka-4/lcov.info" \
+                  || echo "WARNING: Failed to upload lcov for collector-messaging-node-rdkafka-4 (non-fatal)"
+              else
+                echo "WARNING: lcov not found at $LCOV_FILE — skipping lcov upload"
+              fi
+            fi
+          else
+            echo "WARNING: COS credentials or git commit unavailable — skipping uploads"
+          fi
+
+
+          # report commit status to GitHub
+          GH_TOKEN="$(get_secret gh-public-token)"
+          GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
+          PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -n "$GIT_COMMIT" ]; then
+            STATUS="success"
+            if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
+            CURL_RESPONSE=$(curl -s -w "\n%{http_code}" \
+              -X POST "https://api.github.com/repos/instana/nodejs/statuses/$GIT_COMMIT" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
+            CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
+            CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
+            if [ "$CURL_HTTP" = "201" ]; then
+              echo "Commit status set to '$STATUS' for $GIT_COMMIT."
+            else
+              echo "WARNING: Failed to set commit status (non-fatal). HTTP $CURL_HTTP: $CURL_BODY"
+            fi
+          else
+            echo "WARNING: commit-id not set — skipping commit status."
+          fi
+          exit $LAST_EXIT
+      - name: sign-artifact
+        when: 'false'
+      - name: build-artifact
+        when: 'false'
+      - name: scan-artifact
+        when: 'false'
+  code-build-collector-messaging-node-rdkafka-5:
+    from: code-build
+    displayName: node-rdkafka-5
+    runtimeClassName: large
+    include:
+      - dind
+    steps:
+      - name: unit-test
+        displayName: node-rdkafka-5
+        image: mirror.gcr.io/library/node:24
+        include:
+          - docker-socket
+        script: |-
+          #!/usr/bin/env bash
+          set -eo pipefail
+
+          node_version="${node_version:-$(get_env node-version "$(get_env NODE_VERSION "")")}"
+          REPO_DIR="$WORKSPACE/$(load_repo app-repo path)"
+          cd "$REPO_DIR"
+
+          # install docker client
+          CODENAME=$(. /etc/os-release; echo "$VERSION_CODENAME")
+          ARCH=$(dpkg --print-architecture)
+          apt-get update -qq && apt-get install -y -qq ca-certificates curl gnupg netcat-openbsd socat
+          install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+          chmod a+r /etc/apt/keyrings/docker.gpg
+          echo "deb [arch=${ARCH} signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/debian ${CODENAME} stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
+          apt-get update -qq && apt-get install -y -qq docker-ce-cli
+          timeout 30 bash -c 'until [ -S /var/run/docker.sock ]; do sleep 1; done'
+
+          docker_pull_retry() {
+            local img="$1"
+            local platform="${2:-}"
+            local platform_flag=""
+            [ -n "$platform" ] && platform_flag="--platform $platform"
+            for i in {1..3}; do
+              docker pull $platform_flag "$img" && break || {
+                if [ "$i" -eq 3 ]; then
+                  echo "ERROR: Failed to pull $img after 3 attempts"
+                  exit 1
+                fi
+                echo "Pull failed for $img, retrying in 5s (attempt $i/3)..."
+                sleep 5
+              }
+            done
+          }
+
+          # start network-filter sidecar
+          FILTER_CTR="network-filter-collector-messaging-node-rdkafka-5-$$"
+          cleanup() {
+            docker rm -f "$FILTER_CTR" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ALLOWED_DOMAINS="registry.npmjs.org,registry.npmjs.com,npmjs.org,npmjs.com,raw.githubusercontent.com,github.com,api.github.com,objects.githubusercontent.com,release-assets.githubusercontent.com,nodejs.org,iam.cloud.ibm.com,s3.eu-de.cloud-object-storage.appdomain.cloud,binaries.prisma.sh,cdn.sheetjs.com"
+
+          docker_pull_retry "mirror.gcr.io/monadicalsas/network-filter:v0.3.0"
+          docker run --detach --name "$FILTER_CTR" \
+            --cap-add NET_ADMIN \
+            --env ALLOWED_DOMAINS="$ALLOWED_DOMAINS" \
+            mirror.gcr.io/monadicalsas/network-filter:v0.3.0
+
+          elapsed=0
+          until docker logs "$FILTER_CTR" 2>&1 | grep -qi "iptables"; do
+            elapsed=$((elapsed + 1))
+            if [ "$elapsed" -ge 30 ]; then
+              echo "ERROR: network-filter did not become ready within 30s"
+              docker logs "$FILTER_CTR" 2>&1 || true
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "network-filter ready after ${elapsed}s"
+
+          # build socat-fwd image (needed to forward ports into FILTER_CTR netns)
+          docker_pull_retry "mirror.gcr.io/library/alpine:3"
+          docker build -t socat-fwd - <<'DOCKERFILE'
+          FROM mirror.gcr.io/library/alpine:3
+          RUN apk add --no-cache socat netcat-openbsd
+          ENTRYPOINT ["socat"]
+          DOCKERFILE
+
+          # create isolated network
+          docker network create --internal offline-net
+          docker network connect offline-net "$FILTER_CTR"
+
+          NODE_MAJOR="${node_version%%.*}"
+          NODE_IMAGE="mirror.gcr.io/library/node:${NODE_MAJOR:-24}"
+          docker_pull_retry "$NODE_IMAGE"
+
+          echo "Running npm install & test folder setup inside filtered container..."
+          docker run --rm \
+            --network "container:${FILTER_CTR}" \
+            --volume "$REPO_DIR:/work" \
+            --workdir /work \
+            "$NODE_IMAGE" \
+            bash -c "bash bin/install-npm.sh && npm install --loglevel warn --ignore-scripts && node bin/create-version-test-folders.js"
+
+          # start zookeeper
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-zookeeper:7.9.4"
+          docker run -d --network offline-net --name zookeeper \
+            -e ZOOKEEPER_CLIENT_PORT="2181" \
+            "mirror.gcr.io/confluentinc/cp-zookeeper:7.9.4"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' zookeeper)
+          socat TCP-LISTEN:2181,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:2181 &
+          socat TCP6-LISTEN:2181,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:2181 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-zookeeper-2181-$$" \
+              socat-fwd \
+              TCP-LISTEN:2181,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:2181
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 2181 2>/dev/null; do sleep 1; done'
+          fi
+          timeout 60 bash -c \
+            'until nc -z 127.0.0.1 2181 2>/dev/null; do sleep 2; done'
+
+          # start kafka
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          docker run -d --network offline-net --name kafka \
+            -e KAFKA_BROKER_ID="1" \
+            -e KAFKA_ZOOKEEPER_CONNECT="zookeeper:2181" \
+            -e KAFKA_ADVERTISED_LISTENERS="PLAINTEXT://127.0.0.1:29092,EXTERNAL://127.0.0.1:9092" \
+            -e KAFKA_LISTENERS="EXTERNAL://:9092,PLAINTEXT://:29092" \
+            -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR="1" \
+            -e KAFKA_DEFAULT_REPLICATION_FACTOR="1" \
+            -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP="PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,EXTERNAL:PLAINTEXT" \
+            "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          SIDECAR_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' kafka)
+          socat TCP-LISTEN:9092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:9092 &
+          socat TCP6-LISTEN:9092,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:9092 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-kafka-9092-$$" \
+              socat-fwd \
+              TCP-LISTEN:9092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:9092
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 9092 2>/dev/null; do sleep 1; done'
+          fi
+          socat TCP-LISTEN:29092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:29092 &
+          socat TCP6-LISTEN:29092,fork,reuseaddr,bind=[::1],ipv6only=1 TCP:$SIDECAR_IP:29092 &
+          if [ -n "${FILTER_CTR:-}" ]; then
+            docker run -d --rm --network "container:${FILTER_CTR}" --name "socat-kafka-29092-$$" \
+              socat-fwd \
+              TCP-LISTEN:29092,fork,reuseaddr,bind=127.0.0.1 TCP:$SIDECAR_IP:29092
+            timeout 30 docker run --rm --network "container:${FILTER_CTR}" --entrypoint sh socat-fwd \
+              -c 'until nc -z 127.0.0.1 29092 2>/dev/null; do sleep 1; done'
+          fi
+          timeout 120 bash -c \
+            'until nc -z 127.0.0.1 9092 2>/dev/null; do sleep 3; done'
+
+          # start kafka-topics
+          docker_pull_retry "mirror.gcr.io/confluentinc/cp-kafka:7.9.4"
+          docker run -d --network offline-net --name kafka-topics \
+            --entrypoint "/bin/bash" \
+            "mirror.gcr.io/confluentinc/cp-kafka:7.9.4" "-lc" "kafka_server=\"0.0.0.0:9092\"; kafka_topics=\"test test-topic test-batch-topic rdkafka-topic confluent-kafka-topic platformatic-kafka-topic\"; until kafka-topics --bootstrap-server \"$kafka_server\" --list >/dev/null 2>&1; do echo 'waiting for Kafka...'; sleep 2; done; for t in $kafka_topics; do kafka-topics --bootstrap-server \"$kafka_server\" --create --if-not-exists --topic \"$t\"; done; echo 'All topics created.'"
+          sleep 120
+
+          # collect test files
+          TEST_FILES=$(cd packages/collector && find \
+            test/integration/currencies/messaging/node-rdkafka/_v3.6.1/other \
+            -name '*.test.js' \
+            -not -path '*/node_modules/*' \
+            | sort | tr '\n' ' ')
+
+          if [ -z "$TEST_FILES" ]; then
+            echo 'WARNING: No test files found for node-rdkafka-5 — skipping.'
+            exit 0
+          fi
+
+          RUN_ESM="$(get_env RUN_ESM "")"
+          retry=1
+          while [ $retry -le 2 ]; do
+            LAST_EXIT=0
+            docker run --rm \
+              --network "container:${FILTER_CTR}" \
+              --volume "$REPO_DIR:/work" \
+              --workdir /work \
+              --env CI=true \
+              --env RUN_ESM="$RUN_ESM" \
+              --env TEST_FILES="$TEST_FILES" \
+              "$NODE_IMAGE" \
+              npm run coverage-ci --npm_command="test:ci:collector" --report_dir="collector-messaging-node-rdkafka-5" || LAST_EXIT=$?
+            if [ $LAST_EXIT -eq 0 ]; then
+              break
+            fi
+            echo "Attempt $retry failed with exit code $LAST_EXIT — retrying..."
+            retry=$((retry + 1))
+          done
+          # Cleanup filter container so host has direct connectivity for uploads
+          cleanup
+          trap - EXIT
+
+
+          # upload executed test files + lcov coverage report to COS
+          COS_API_KEY="$(get_secret ibm-object-storage-api-key)"
+          GIT_COMMIT="$(get_env commit-id "")"
+          if [ -n "$COS_API_KEY" ] && [ -n "$GIT_COMMIT" ]; then
+            IAM_TOKEN=$(curl -sf -X POST "https://iam.cloud.ibm.com/identity/token" \
+              -H "Content-Type: application/x-www-form-urlencoded" \
+              -d "grant_type=urn:ibm:params:oauth:grant-type:apikey&apikey=$COS_API_KEY" \
+              | grep -o '"access_token":"[^"]*"' | sed 's/"access_token":"//;s/"//')
+            curl -sf -X PUT \
+              "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/collector-messaging-node-rdkafka-5.txt" \
+              -H "Authorization: Bearer $IAM_TOKEN" \
+              -H "Content-Type: text/plain" \
+              --data-binary "$(echo "$TEST_FILES" | tr ' ' '\n' | sort)" \
+              && echo "Uploaded test list for collector-messaging-node-rdkafka-5 → test-results/$GIT_COMMIT/collector-messaging-node-rdkafka-5.txt" \
+              || echo "WARNING: Failed to upload test list for collector-messaging-node-rdkafka-5 (non-fatal)"
+            NODE_MAJOR="${node_version%%.*}"
+            if [ "$NODE_MAJOR" != "24" ]; then
+              echo "Skip: lcov upload — not the development node major version ($NODE_MAJOR != 24)"
+            else
+              LCOV_FILE="coverage/collector-messaging-node-rdkafka-5/lcov.info"
+              if [ -f "$LCOV_FILE" ]; then
+                curl -sf -X PUT \
+                  "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/coverage/collector-messaging-node-rdkafka-5/lcov.info" \
+                  -H "Authorization: Bearer $IAM_TOKEN" \
+                  -H "Content-Type: text/plain" \
+                  --data-binary @"$LCOV_FILE" \
+                  && echo "Uploaded lcov for collector-messaging-node-rdkafka-5 → test-results/$GIT_COMMIT/coverage/collector-messaging-node-rdkafka-5/lcov.info" \
+                  || echo "WARNING: Failed to upload lcov for collector-messaging-node-rdkafka-5 (non-fatal)"
+              else
+                echo "WARNING: lcov not found at $LCOV_FILE — skipping lcov upload"
+              fi
+            fi
+          else
+            echo "WARNING: COS credentials or git commit unavailable — skipping uploads"
+          fi
+
+
+          # report commit status to GitHub
+          GH_TOKEN="$(get_secret gh-public-token)"
+          GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
+          PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -n "$GIT_COMMIT" ]; then
+            STATUS="success"
+            if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
+            CURL_RESPONSE=$(curl -s -w "\n%{http_code}" \
+              -X POST "https://api.github.com/repos/instana/nodejs/statuses/$GIT_COMMIT" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
+            CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
+            CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
+            if [ "$CURL_HTTP" = "201" ]; then
+              echo "Commit status set to '$STATUS' for $GIT_COMMIT."
+            else
+              echo "WARNING: Failed to set commit status (non-fatal). HTTP $CURL_HTTP: $CURL_BODY"
+            fi
+          else
+            echo "WARNING: commit-id not set — skipping commit status."
+          fi
+          exit $LAST_EXIT
+      - name: sign-artifact
+        when: 'false'
+      - name: build-artifact
+        when: 'false'
+      - name: scan-artifact
+        when: 'false'
+  code-build-collector-messaging-socket-io:
+    from: code-build
+    displayName: socket.io
+    runtimeClassName: large
+    include:
+      - dind
+    steps:
+      - name: unit-test
+        displayName: socket.io
+        image: mirror.gcr.io/library/node:24
+        include:
+          - docker-socket
+        script: |-
+          #!/usr/bin/env bash
+          set -eo pipefail
+
+          node_version="${node_version:-$(get_env node-version "$(get_env NODE_VERSION "")")}"
+          REPO_DIR="$WORKSPACE/$(load_repo app-repo path)"
+          cd "$REPO_DIR"
+
+          # install docker client
+          CODENAME=$(. /etc/os-release; echo "$VERSION_CODENAME")
+          ARCH=$(dpkg --print-architecture)
+          apt-get update -qq && apt-get install -y -qq ca-certificates curl gnupg netcat-openbsd socat
+          install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+          chmod a+r /etc/apt/keyrings/docker.gpg
+          echo "deb [arch=${ARCH} signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/debian ${CODENAME} stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
+          apt-get update -qq && apt-get install -y -qq docker-ce-cli
+          timeout 30 bash -c 'until [ -S /var/run/docker.sock ]; do sleep 1; done'
+
+          docker_pull_retry() {
+            local img="$1"
+            local platform="${2:-}"
+            local platform_flag=""
+            [ -n "$platform" ] && platform_flag="--platform $platform"
+            for i in {1..3}; do
+              docker pull $platform_flag "$img" && break || {
+                if [ "$i" -eq 3 ]; then
+                  echo "ERROR: Failed to pull $img after 3 attempts"
+                  exit 1
+                fi
+                echo "Pull failed for $img, retrying in 5s (attempt $i/3)..."
+                sleep 5
+              }
+            done
+          }
+
+          # start network-filter sidecar
+          FILTER_CTR="network-filter-collector-messaging-socket-io-$$"
+          cleanup() {
+            docker rm -f "$FILTER_CTR" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ALLOWED_DOMAINS="registry.npmjs.org,registry.npmjs.com,npmjs.org,npmjs.com,raw.githubusercontent.com,github.com,api.github.com,objects.githubusercontent.com,release-assets.githubusercontent.com,nodejs.org,iam.cloud.ibm.com,s3.eu-de.cloud-object-storage.appdomain.cloud,binaries.prisma.sh,cdn.sheetjs.com"
+
+          docker_pull_retry "mirror.gcr.io/monadicalsas/network-filter:v0.3.0"
+          docker run --detach --name "$FILTER_CTR" \
+            --cap-add NET_ADMIN \
+            --env ALLOWED_DOMAINS="$ALLOWED_DOMAINS" \
+            mirror.gcr.io/monadicalsas/network-filter:v0.3.0
+
+          elapsed=0
+          until docker logs "$FILTER_CTR" 2>&1 | grep -qi "iptables"; do
+            elapsed=$((elapsed + 1))
+            if [ "$elapsed" -ge 30 ]; then
+              echo "ERROR: network-filter did not become ready within 30s"
+              docker logs "$FILTER_CTR" 2>&1 || true
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "network-filter ready after ${elapsed}s"
+
+          NODE_MAJOR="${node_version%%.*}"
+          NODE_IMAGE="mirror.gcr.io/library/node:${NODE_MAJOR:-24}"
+          docker_pull_retry "$NODE_IMAGE"
+
+          echo "Running npm install & test folder setup inside filtered container..."
+          docker run --rm \
+            --network "container:${FILTER_CTR}" \
+            --volume "$REPO_DIR:/work" \
+            --workdir /work \
+            "$NODE_IMAGE" \
+            bash -c "bash bin/install-npm.sh && npm install --loglevel warn --ignore-scripts && node bin/create-version-test-folders.js"
+
+          # collect test files
+          TEST_FILES=$(cd packages/collector && find \
+            test/integration/currencies/messaging/socket.io \
+            -name '*.test.js' \
+            -not -path '*/node_modules/*' \
+            | sort | tr '\n' ' ')
+
+          if [ -z "$TEST_FILES" ]; then
+            echo 'WARNING: No test files found for socket.io — skipping.'
+            exit 0
+          fi
+
+          RUN_ESM="$(get_env RUN_ESM "")"
+          retry=1
+          while [ $retry -le 2 ]; do
+            LAST_EXIT=0
+            docker run --rm \
+              --network "container:${FILTER_CTR}" \
+              --volume "$REPO_DIR:/work" \
+              --workdir /work \
+              --env CI=true \
+              --env RUN_ESM="$RUN_ESM" \
+              --env TEST_FILES="$TEST_FILES" \
+              "$NODE_IMAGE" \
+              npm run coverage-ci --npm_command="test:ci:collector" --report_dir="collector-messaging-socket-io" || LAST_EXIT=$?
+            if [ $LAST_EXIT -eq 0 ]; then
+              break
+            fi
+            echo "Attempt $retry failed with exit code $LAST_EXIT — retrying..."
+            retry=$((retry + 1))
+          done
+          # Cleanup filter container so host has direct connectivity for uploads
+          cleanup
+          trap - EXIT
+
+
+          # upload executed test files + lcov coverage report to COS
+          COS_API_KEY="$(get_secret ibm-object-storage-api-key)"
+          GIT_COMMIT="$(get_env commit-id "")"
+          if [ -n "$COS_API_KEY" ] && [ -n "$GIT_COMMIT" ]; then
+            IAM_TOKEN=$(curl -sf -X POST "https://iam.cloud.ibm.com/identity/token" \
+              -H "Content-Type: application/x-www-form-urlencoded" \
+              -d "grant_type=urn:ibm:params:oauth:grant-type:apikey&apikey=$COS_API_KEY" \
+              | grep -o '"access_token":"[^"]*"' | sed 's/"access_token":"//;s/"//')
+            curl -sf -X PUT \
+              "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/collector-messaging-socket-io.txt" \
+              -H "Authorization: Bearer $IAM_TOKEN" \
+              -H "Content-Type: text/plain" \
+              --data-binary "$(echo "$TEST_FILES" | tr ' ' '\n' | sort)" \
+              && echo "Uploaded test list for collector-messaging-socket-io → test-results/$GIT_COMMIT/collector-messaging-socket-io.txt" \
+              || echo "WARNING: Failed to upload test list for collector-messaging-socket-io (non-fatal)"
+            NODE_MAJOR="${node_version%%.*}"
+            if [ "$NODE_MAJOR" != "24" ]; then
+              echo "Skip: lcov upload — not the development node major version ($NODE_MAJOR != 24)"
+            else
+              LCOV_FILE="coverage/collector-messaging-socket-io/lcov.info"
+              if [ -f "$LCOV_FILE" ]; then
+                curl -sf -X PUT \
+                  "https://s3.eu-de.cloud-object-storage.appdomain.cloud/itp-nodejs-tracer-sps/test-results/$GIT_COMMIT/coverage/collector-messaging-socket-io/lcov.info" \
+                  -H "Authorization: Bearer $IAM_TOKEN" \
+                  -H "Content-Type: text/plain" \
+                  --data-binary @"$LCOV_FILE" \
+                  && echo "Uploaded lcov for collector-messaging-socket-io → test-results/$GIT_COMMIT/coverage/collector-messaging-socket-io/lcov.info" \
+                  || echo "WARNING: Failed to upload lcov for collector-messaging-socket-io (non-fatal)"
+              else
+                echo "WARNING: lcov not found at $LCOV_FILE — skipping lcov upload"
+              fi
+            fi
+          else
+            echo "WARNING: COS credentials or git commit unavailable — skipping uploads"
+          fi
+
+
+          # report commit status to GitHub
+          GH_TOKEN="$(get_secret gh-public-token)"
+          GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
+          PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -n "$GIT_COMMIT" ]; then
+            STATUS="success"
+            if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
+            CURL_RESPONSE=$(curl -s -w "\n%{http_code}" \
+              -X POST "https://api.github.com/repos/instana/nodejs/statuses/$GIT_COMMIT" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -d "{\"state\":\"$STATUS\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Manual pipeline $STATUS (Node ${node_version%%.*})\",\"context\":\"sps/manual/${node_version%%.*}/$TASK_NAME\"}")
+            CURL_HTTP=$(echo "$CURL_RESPONSE" | tail -1)
+            CURL_BODY=$(echo "$CURL_RESPONSE" | sed '$d')
+            if [ "$CURL_HTTP" = "201" ]; then
+              echo "Commit status set to '$STATUS' for $GIT_COMMIT."
+            else
+              echo "WARNING: Failed to set commit status (non-fatal). HTTP $CURL_HTTP: $CURL_BODY"
+            fi
+          else
+            echo "WARNING: commit-id not set — skipping commit status."
+          fi
+          exit $LAST_EXIT
+      - name: sign-artifact
+        when: 'false'
+      - name: build-artifact
+        when: 'false'
+      - name: scan-artifact
+        when: 'false'
