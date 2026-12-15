@@ -1234,7 +1234,8 @@ function annotateYaml(output) {
 // Reports the real results of the security checks (detect-secrets, branch-protection, vulnerability-scan) as
 // GitHub commit statuses. The PR triggers do not run for forks, so these statuses would never show up on a fork PR.
 // The stage results API (get_data result <stage>) is empty in code-ci-finish, so the results are read from the
-// DevSecOps evidence summary (load_file ibm-devsecops-evidence-summary), which has one status per evidence type.
+// DevSecOps evidence summary (load_file ibm-devsecops-evidence-summary): evidences[].evidence_type_id and
+// evidences[].details.result.
 // Nothing is reported for an evidence without a status, and anything but "success" is reported as "failure".
 const SECURITY_CHECK_STATUS_SCRIPT = [
   '#!/usr/bin/env bash',
@@ -1248,8 +1249,7 @@ const SECURITY_CHECK_STATUS_SCRIPT = [
   '',
   'SUMMARY_FILE="$(mktemp)"',
   'load_file ibm-devsecops-evidence-summary > "$SUMMARY_FILE" 2>/dev/null || true',
-  'echo "Evidence summary ($(wc -c < "$SUMMARY_FILE") bytes):"',
-  'head -c 6000 "$SUMMARY_FILE"; echo',
+  'echo "Evidence summary: $(wc -c < "$SUMMARY_FILE") bytes"',
   '',
   '# Prints the status of the given evidence type from the evidence summary (empty if not found)',
   'evidence_status() {',
@@ -1261,7 +1261,7 @@ const SECURITY_CHECK_STATUS_SCRIPT = [
   '    (function walk(o) {',
   '      if (!o || typeof o !== "object" || found) return;',
   '      const name = o.evidence_type_id || o.evidence_type || o.type || o.name || o.id;',
-  '      const status = o.status || o.result || o.state;',
+  '      const status = (o.details && o.details.result) || o.status || o.result || o.state;',
   '      if (typeof name === "string" && name.endsWith(type) && typeof status === "string") { found = status; return; }',
   '      if (Array.isArray(o)) o.forEach(walk);',
   '      else for (const k of Object.keys(o)) { if (k.endsWith(type) && typeof o[k] === "string") { found = o[k]; return; } walk(o[k]); }',
