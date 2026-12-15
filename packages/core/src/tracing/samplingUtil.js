@@ -6,6 +6,23 @@
 
 'use strict';
 
+/** @type {string | number | bigint | undefined} */
+let samplingThreshold;
+
+/**
+ * @param {import('../config').InstanaConfig} config
+ */
+exports.init = function init(config) {
+  samplingThreshold = config?.tracing?.sampling?.threshold;
+};
+
+/**
+ * @param {import('../config').InstanaConfig} config
+ */
+exports.activate = function activate(config) {
+  samplingThreshold = config?.tracing?.sampling?.threshold;
+};
+
 /**
  * Extracts the randomness value (rv) from a trace ID: the least-significant 56 bits (last 14 hex digits).
  *
@@ -25,4 +42,14 @@ exports.extractRandomnessValue = function extractRandomnessValue(traceId) {
  */
 exports.shouldSample = function shouldSample(rv, threshold) {
   return rv >= BigInt(threshold);
+};
+
+/**
+ * @param {string} traceId
+ * @returns {boolean} true if sampling is configured and the trace is not selected by it
+ */
+exports.isRejected = function isRejected(traceId) {
+  return (
+    samplingThreshold != null && !exports.shouldSample(exports.extractRandomnessValue(traceId), samplingThreshold)
+  );
 };

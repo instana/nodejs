@@ -29,4 +29,39 @@ describe('tracing/samplingUtil', () => {
       expect(samplingUtil.shouldSample(BigInt(0), '0')).to.be.true;
     });
   });
+
+  describe('isRejected', () => {
+    // 2^56 is larger than any 56 bit randomness value.
+    const REJECT_ALL_THRESHOLD = '72057594037927936';
+    const traceId = '0123456789abcdef0123456789abcdef';
+
+    function init(threshold) {
+      samplingUtil.init({ tracing: { sampling: threshold != null ? { threshold } : undefined } });
+    }
+
+    afterEach(() => {
+      init(undefined);
+    });
+
+    it('must not reject if sampling is not configured', () => {
+      init(undefined);
+      expect(samplingUtil.isRejected(traceId)).to.be.false;
+    });
+
+    it('must not reject with threshold 0', () => {
+      init('0');
+      expect(samplingUtil.isRejected(traceId)).to.be.false;
+    });
+
+    it('must reject if the randomness value is below the threshold', () => {
+      init(REJECT_ALL_THRESHOLD);
+      expect(samplingUtil.isRejected(traceId)).to.be.true;
+    });
+
+    it('must pick up a new threshold on activate', () => {
+      init(undefined);
+      samplingUtil.activate({ tracing: { sampling: { threshold: REJECT_ALL_THRESHOLD } } });
+      expect(samplingUtil.isRejected(traceId)).to.be.true;
+    });
+  });
 });

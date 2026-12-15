@@ -38,8 +38,6 @@ let allowRootExitSpan;
 let ignoreEndpointsDisableDownStreamSuppression;
 /** @type {string[]} */
 let captureW3cBaggage = [];
-/** @type {string | number | bigint | undefined} */
-let samplingThreshold;
 
 /*
  * Access the Instana namespace in continuation local storage.
@@ -65,7 +63,6 @@ function init(config, _processIdentityProvider) {
   allowRootExitSpan = config?.tracing?.allowRootExitSpan;
   ignoreEndpointsDisableDownStreamSuppression = config?.tracing?.ignoreEndpointsDisableSuppression;
   captureW3cBaggage = config?.tracing?.captureW3cBaggage || [];
-  samplingThreshold = config?.tracing?.sampling?.threshold;
 }
 
 /**
@@ -73,7 +70,6 @@ function init(config, _processIdentityProvider) {
  */
 function activate(config) {
   captureW3cBaggage = config?.tracing?.captureW3cBaggage || [];
-  samplingThreshold = config?.tracing?.sampling?.threshold;
 }
 
 class InstanaSpan {
@@ -360,7 +356,8 @@ function startSpan(spanAttributes = {}) {
   // Head-based sampling: the decision is made once, for HTTP entry spans (node.http.server, used by both the HTTP/1
   // and HTTP/2 server instrumentations) that start a new trace (no parent span, neither an active one nor one received
   // from upstream). Spans that continue a trace respect the upstream decision. Other protocols are not sampled yet.
-  if (kind === ENTRY && spanName === HTTP_SERVER_SPAN_NAME && !span.p && !parentSpan && isRejectedBySampling(span.t)) {
+  const isNewHttpRootTrace = kind === ENTRY && spanName === HTTP_SERVER_SPAN_NAME && !span.p && !parentSpan;
+  if (isNewHttpRootTrace && samplingUtil.isRejected(span.t)) {
     // Suppress the trace: no span is transmitted, the trace ID is kept for propagation and downstream services
     // receive X-INSTANA-L: 0 and a traceparent header with the sampled flag unset.
     setTracingLevel('0');
@@ -426,17 +423,6 @@ function startSpan(spanAttributes = {}) {
   // this span is transmitted.
   span.addCleanup(ns.set(currentSpanKey, span));
   return span;
-}
-
-/**
- * @param {string} traceId
- * @returns {boolean} true if sampling is configured and the trace is not selected by it
- */
-function isRejectedBySampling(traceId) {
-  return (
-    samplingThreshold != null &&
-    !samplingUtil.shouldSample(samplingUtil.extractRandomnessValue(traceId), samplingThreshold)
-  );
 }
 
 /**

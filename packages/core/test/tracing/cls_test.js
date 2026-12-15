@@ -9,6 +9,7 @@ const proxyquire = require('proxyquire');
 const expect = require('chai').expect;
 const testUtils = require('../test_util');
 const constants = require('../../src/tracing/constants');
+const samplingUtil = require('../../src/tracing/samplingUtil');
 const w3cParse = require('../../src/tracing/w3c_trace_context').parse;
 
 describe('tracing/cls', () => {
@@ -402,10 +403,12 @@ describe('tracing/cls', () => {
     const REJECT_ALL_THRESHOLD = '72057594037927936';
 
     function initWithThreshold(threshold) {
-      cls.init({
+      const config = {
         logger: testUtils.createFakeLogger(),
         tracing: { sampling: threshold != null ? { threshold } : undefined }
-      });
+      };
+      cls.init(config);
+      samplingUtil.init(config);
     }
 
     it('must create a regular span for a new root trace when no sampling is configured', () => {
