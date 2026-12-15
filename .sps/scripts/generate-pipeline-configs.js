@@ -1232,8 +1232,13 @@ function annotateYaml(output) {
 }
 
 // Same as the given config, but without the skipped 'code-checks' task, so that the security checks run.
+// The commit status context and description are renamed from "manual" to "contribution".
 function toContributionConfig(config) {
-  const contribution = JSON.parse(JSON.stringify(config));
+  const contribution = JSON.parse(
+    JSON.stringify(config)
+      .replace(/sps\/manual\//g, 'sps/contribution/')
+      .replace(/Manual pipeline/g, 'Contribution pipeline')
+  );
   if (contribution.tasks) delete contribution.tasks['code-checks'];
   return contribution;
 }
