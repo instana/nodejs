@@ -1233,8 +1233,9 @@ function annotateYaml(output) {
 
 // Reports the real results of the security checks (detect-secrets, branch-protection, vulnerability-scan) as
 // GitHub commit statuses. The PR triggers do not run for forks, so these statuses would never show up on a fork PR.
-// The results come from the DevSecOps stage results API (get_data result <stage>): success, failure or skipped.
-// Nothing is reported for a stage without a result, and anything but "success" is reported as "failure".
+// The stage results API (get_data result <stage>) is empty in code-ci-finish, so the results are read from the
+// DevSecOps evidence summary (load_file ibm-devsecops-evidence-summary), which has one status per evidence type.
+// Nothing is reported for an evidence without a status, and anything but "success" is reported as "failure".
 const SECURITY_CHECK_STATUS_SCRIPT = [
   '#!/usr/bin/env bash',
   'GH_TOKEN="$(get_secret gh-public-token)"',
@@ -1245,13 +1246,37 @@ const SECURITY_CHECK_STATUS_SCRIPT = [
   'echo "Commit for security check statuses: ${GIT_COMMIT:-<none>}"',
   'if [ -z "$GIT_COMMIT" ]; then echo "No commit found (commit-id, app-repo) - skipping security check statuses."; exit 0; fi',
   '',
+  'SUMMARY_FILE="$(mktemp)"',
+  'load_file ibm-devsecops-evidence-summary > "$SUMMARY_FILE" 2>/dev/null || true',
+  'echo "Evidence summary ($(wc -c < "$SUMMARY_FILE") bytes):"',
+  'head -c 6000 "$SUMMARY_FILE"; echo',
+  '',
+  '# Prints the status of the given evidence type from the evidence summary (empty if not found)',
+  'evidence_status() {',
+  '  node -e \'',
+  '    const fs = require("fs");',
+  '    let data; try { data = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); } catch (e) { process.exit(0); }',
+  '    const type = process.argv[2];',
+  '    let found = "";',
+  '    (function walk(o) {',
+  '      if (!o || typeof o !== "object" || found) return;',
+  '      const name = o.evidence_type_id || o.evidence_type || o.type || o.name || o.id;',
+  '      const status = o.status || o.result || o.state;',
+  '      if (typeof name === "string" && name.endsWith(type) && typeof status === "string") { found = status; return; }',
+  '      if (Array.isArray(o)) o.forEach(walk);',
+  '      else for (const k of Object.keys(o)) { if (k.endsWith(type) && typeof o[k] === "string") { found = o[k]; return; } walk(o[k]); }',
+  '    })(data);',
+  '    console.log(found);',
+  '  \' "$1" "$2"',
+  '}',
+  '',
   'report() {',
-  '  local stage="$1" context="$2" result state',
-  '  result="$(get_data result "$stage" 2>/dev/null || true)"',
+  '  local stage="$1" evidence="$2" context="$3" result state',
+  '  result="$(evidence_status "$SUMMARY_FILE" "$evidence" 2>/dev/null || true)"',
   '  case "$result" in',
-  '    success) state="success" ;;',
-  '    failure) state="failure" ;;',
-  "    *) echo \"No result for stage '$stage' ('$result') - not reporting $context.\"; return 0 ;;",
+  '    success|passed|pass) state="success" ;;',
+  '    failure|failed|fail|error) state="failure" ;;',
+  "    *) echo \"No result for $evidence ('$result') - not reporting $context.\"; return 0 ;;",
   '  esac',
   '  HTTP=$(curl -s -o /dev/null -w "%{http_code}" \\',
   '    -X POST "https://api.github.com/repos/instana/nodejs/statuses/$GIT_COMMIT" \\',
@@ -1262,9 +1287,9 @@ const SECURITY_CHECK_STATUS_SCRIPT = [
   '  echo "Reported $context as $state for $GIT_COMMIT (HTTP $HTTP)."',
   '}',
   '',
-  'report detect-secrets "tekton/pr-code-checks/code-detect-secrets"',
-  'report branch-protection "tekton/pr-code-checks/code-branch-protection"',
-  'report vulnerability-scan "tekton/pr-code-checks/code-vulnerability-scan"'
+  'report detect-secrets detect_secrets "tekton/pr-code-checks/code-detect-secrets"',
+  'report branch-protection branch_protection "tekton/pr-code-checks/code-branch-protection"',
+  'report vulnerability-scan code_vulnerability_scan "tekton/pr-code-checks/code-vulnerability-scan"'
 ].join('\n');
 
 // Same as the given config, but without the skipped 'code-checks' task, so that the security checks run.
