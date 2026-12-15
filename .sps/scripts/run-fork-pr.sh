@@ -2,7 +2,8 @@
 # (c) Copyright IBM Corp. 2026
 #
 # Fetches a pull request from a fork, pushes it to a temporary branch in the main repo,
-# and triggers the manual SPS pipelines against it.
+# and triggers the contribution SPS pipelines against it (same as manual, but with the
+# security checks enabled, see .sps/contribution/).
 #
 # Usage:
 #   .sps/scripts/run-fork-pr.sh <pr-number> [run-pipeline-options]
@@ -69,7 +70,7 @@ if [[ "$DRY_RUN" == "true" ]]; then
   echo "  git push origin ${TEMP_BRANCH} --force"
   echo ""
   echo "[DRY RUN] Would trigger run-pipeline.sh with options:"
-  echo "  .sps/scripts/run-pipeline.sh --branch ${TEMP_BRANCH} $@"
+  echo "  .sps/scripts/run-pipeline.sh --contribution --branch ${TEMP_BRANCH} $@"
   exit 0
 fi
 
@@ -116,7 +117,7 @@ if confirm_step "Do you want to trigger the SPS pipeline now for branch '${TEMP_
   RUN_PIPELINE="${SCRIPT_DIR}/run-pipeline.sh"
 
   echo "Triggering SPS pipeline..."
-  if ! "${RUN_PIPELINE}" --branch "${TEMP_BRANCH}" "$@"; then
+  if ! "${RUN_PIPELINE}" --contribution --branch "${TEMP_BRANCH}" "$@"; then
     echo "ERROR: Failed to trigger SPS pipeline."
     exit 1
   fi

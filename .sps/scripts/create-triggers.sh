@@ -6,10 +6,11 @@
 # PR triggers           → .sps/pr/pipeline-config-*.yaml          → pr-listener   → pull_request event
 # Main triggers         → .sps/main/pipeline-config-*.yaml        → ci-listener   → push event (branch: main)
 # Manual triggers       → .sps/manual/pipeline-config-*.yaml      → ci-listener   → manual
+# Contribution triggers → .sps/contribution/pipeline-config-*.yaml → ci-listener  → manual (fork PRs, with security checks)
 # Dependencies triggers → .sps/dependencies/pipeline-config-*.yaml → ci-listener  → timer + manual
 #
 # Usage:
-#   .sps/scripts/create-triggers.sh [--dry-run] [--type=pr|main|manual|dependencies]
+#   .sps/scripts/create-triggers.sh [--dry-run] [--type=pr|main|manual|contribution|dependencies]
 #
 # Examples:
 #   .sps/scripts/create-triggers.sh                          # create all
@@ -28,7 +29,7 @@ REPO_URL="https://github.com/instana/nodejs.git"
 SPS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 DRY_RUN=false
-TYPE="all"   # all | pr | main | manual | dependencies
+TYPE="all"   # all | pr | main | manual | contribution | dependencies
 NAME_FILTER=""  # optional: only create triggers whose name contains this string
 NODE_VERSION=""  # optional: override node version (default: read from .nvmrc)
 
@@ -51,8 +52,8 @@ if [[ "$DRY_RUN" == "true" ]]; then
   echo ""
 fi
 
-if [[ ! "$TYPE" =~ ^(all|pr|main|manual|dependencies)$ ]]; then
-  echo "ERROR: unknown --type '${TYPE}'. Use: all | pr | main | manual | dependencies"
+if [[ ! "$TYPE" =~ ^(all|pr|main|manual|contribution|dependencies)$ ]]; then
+  echo "ERROR: unknown --type '${TYPE}'. Use: all | pr | main | manual | contribution | dependencies"
   exit 1
 fi
 
@@ -328,6 +329,24 @@ for yaml_file in "${SPS_DIR}/manual"/pipeline-config*.yaml; do
   [[ "$name" == "pipeline-config" || "$name" == "" ]] && name="security-checks"
   # Default node-version for the trigger property (can be overridden at run time)
   create_manual_trigger "manual-${name}" ".sps/manual/${filename}" "${NODE_VERSION}"
+done
+fi
+
+# ── Contribution triggers (.sps/contribution/) ───────────────────────────────
+# Same as manual, but the security checks (code-checks) are enabled.
+# Used for fork PRs, because the PR triggers do not run for forks.
+
+if [[ "$TYPE" == "all" || "$TYPE" == "contribution" ]]; then
+echo ""
+echo "── Contribution triggers (ci-listener, type: manual) ────────────────────"
+
+for yaml_file in "${SPS_DIR}/contribution"/pipeline-config*.yaml; do
+  [[ -f "$yaml_file" ]] || continue
+  filename="$(basename "$yaml_file")"
+  name="${filename#pipeline-config-}"
+  name="${name%.yaml}"
+  [[ "$name" == "pipeline-config" || "$name" == "" ]] && name="security-checks"
+  create_manual_trigger "contribution-${name}" ".sps/contribution/${filename}" "${NODE_VERSION}"
 done
 fi
 
