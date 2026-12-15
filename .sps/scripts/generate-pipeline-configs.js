@@ -1231,6 +1231,39 @@ function annotateYaml(output) {
   return output.replace(/^(  code-checks:)\n(\s+when: false)$/m, `${CODE_CHECKS_SKIPPED_COMMENT}\n$1\n$2`);
 }
 
+// Reports the real results of the security checks (detect-secrets, branch-protection, vulnerability-scan) as
+// GitHub commit statuses. The PR triggers do not run for forks, so these statuses would never show up on a fork PR.
+// The results come from the DevSecOps stage results API (get_data result <stage>): success, failure or skipped.
+// Nothing is reported for a stage without a result, and anything but "success" is reported as "failure".
+const SECURITY_CHECK_STATUS_SCRIPT = [
+  '#!/usr/bin/env bash',
+  'GH_TOKEN="$(get_secret gh-public-token)"',
+  'GIT_COMMIT="$(get_env commit-id "")"',
+  'PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"',
+  'if [ -z "$GIT_COMMIT" ]; then echo "commit-id not set - skipping security check statuses."; exit 0; fi',
+  '',
+  'report() {',
+  '  local stage="$1" context="$2" result state',
+  '  result="$(get_data result "$stage" 2>/dev/null || true)"',
+  '  case "$result" in',
+  '    success) state="success" ;;',
+  '    failure) state="failure" ;;',
+  "    *) echo \"No result for stage '$stage' ('$result') - not reporting $context.\"; return 0 ;;",
+  '  esac',
+  '  HTTP=$(curl -s -o /dev/null -w "%{http_code}" \\',
+  '    -X POST "https://api.github.com/repos/instana/nodejs/statuses/$GIT_COMMIT" \\',
+  '    -H "Authorization: Bearer $GH_TOKEN" \\',
+  '    -H "Accept: application/vnd.github+json" \\',
+  '    -H "Content-Type: application/json" \\',
+  '    -d "{\\"state\\":\\"$state\\",\\"target_url\\":\\"$PIPELINE_RUN_URL\\",\\"description\\":\\"Contribution pipeline: $stage $result\\",\\"context\\":\\"$context\\"}")',
+  '  echo "Reported $context as $state for $GIT_COMMIT (HTTP $HTTP)."',
+  '}',
+  '',
+  'report detect-secrets "tekton/pr-code-checks/code-detect-secrets"',
+  'report branch-protection "tekton/pr-code-checks/code-branch-protection"',
+  'report vulnerability-scan "tekton/pr-code-checks/code-vulnerability-scan"'
+].join('\n');
+
 // Same as the given config, but without the skipped 'code-checks' task, so that the security checks run.
 // The commit status context and description are renamed from "manual" to "contribution".
 function toContributionConfig(config) {
@@ -1278,11 +1311,14 @@ function writeDefaultConfig(prConfig, mainConfig, mainOnlyConfig) {
     write(path.join(spsDir, 'main', 'pipeline-config.yaml'), mainOnlyConfig ?? mainConfig);
   if (MODE === 'all' || MODE === 'manual')
     write(path.join(spsDir, 'manual', 'pipeline-config.yaml'), mainOnlyConfig ?? mainConfig);
-  if (MODE === 'all' || MODE === 'contribution')
-    write(
-      path.join(spsDir, 'contribution', 'pipeline-config.yaml'),
-      toContributionConfig(mainOnlyConfig ?? mainConfig)
-    );
+  if (MODE === 'all' || MODE === 'contribution') {
+    const contributionConfig = toContributionConfig(mainOnlyConfig ?? mainConfig);
+    // Only the security check config reports the real check results; code-ci-finish runs after all checks.
+    contributionConfig.tasks['code-ci-finish'] = {
+      steps: [{ name: 'run-stage', image: NODE_IMAGE, script: SECURITY_CHECK_STATUS_SCRIPT }]
+    };
+    write(path.join(spsDir, 'contribution', 'pipeline-config.yaml'), contributionConfig);
+  }
   if (MODE === 'all') write(path.join(spsDir, 'pipeline-config.yaml'), toPrConfig(prConfig));
 }
 
