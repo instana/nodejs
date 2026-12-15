@@ -1270,7 +1270,6 @@ const SECURITY_CHECK_STATUS_SCRIPT = [
   '  \' "$1" "$2"',
   '}',
   '',
-  '# The result is reported under the given contexts (pr-code-checks name and the short name that the PR requires)',
   'report() {',
   '  local stage="$1" evidence="$2" context result state',
   '  shift 2',
@@ -1291,9 +1290,9 @@ const SECURITY_CHECK_STATUS_SCRIPT = [
   '  done',
   '}',
   '',
-  'report detect-secrets detect_secrets "tekton/pr-code-checks/code-detect-secrets" "tekton/code-detect-secrets"',
-  'report branch-protection branch_protection "tekton/pr-code-checks/code-branch-protection" "tekton/code-branch-protection"',
-  'report vulnerability-scan code_vulnerability_scan "tekton/pr-code-checks/code-vulnerability-scan" "tekton/code-vulnerability-scan"'
+  'report detect-secrets detect_secrets "tekton/pr-code-checks/code-detect-secrets"',
+  'report branch-protection branch_protection "tekton/pr-code-checks/code-branch-protection"',
+  'report vulnerability-scan code_vulnerability_scan "tekton/pr-code-checks/code-vulnerability-scan"'
 ].join('\n');
 
 // Same as the given config, but without the skipped 'code-checks' task, so that the security checks run.
@@ -2223,7 +2222,7 @@ function generateOne(t) {
         // the verify stage may not see commit-id; fall back to the commit of the cloned app repo
         return [replaced, 'if [ -z "$GIT_COMMIT" ]; then GIT_COMMIT="$(load_repo app-repo commit 2>/dev/null || true)"; fi'];
       }),
-      'for CONTEXT in tekton/code-unit-tests tekton/pr-code-checks/code-unit-tests tekton/pr-code-checks-verify/code-unit-tests; do',
+      'for CONTEXT in tekton/pr-code-checks/code-unit-tests tekton/pr-code-checks-verify/code-unit-tests; do',
       '  HTTP=$(curl -s -o /dev/null -w "%{http_code}" \\',
       '    -X POST "https://api.github.com/repos/$REPO/statuses/$GIT_COMMIT" \\',
       '    -H "Authorization: Bearer $GH_TOKEN" \\',

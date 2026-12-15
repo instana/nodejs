@@ -162,7 +162,7 @@ tasks:
             DEVSECOPS_DESC="One or more contribution pipeline checks failed"
           fi
           echo "Posting unit test status: $DEVSECOPS_STATE"
-          for CONTEXT in tekton/code-unit-tests tekton/pr-code-checks/code-unit-tests tekton/pr-code-checks-verify/code-unit-tests; do
+          for CONTEXT in tekton/pr-code-checks/code-unit-tests tekton/pr-code-checks-verify/code-unit-tests; do
             HTTP=$(curl -s -o /dev/null -w "%{http_code}" \
               -X POST "https://api.github.com/repos/$REPO/statuses/$GIT_COMMIT" \
               -H "Authorization: Bearer $GH_TOKEN" \
