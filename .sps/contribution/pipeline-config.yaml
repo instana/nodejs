@@ -20,4 +20,33 @@ tasks:
   deploy-release:
     when: 'false'
   code-ci-finish:
-    when: 'false'
+    steps:
+      - name: run-stage
+        image: mirror.gcr.io/library/node:24
+        script: |-
+          #!/usr/bin/env bash
+          GH_TOKEN="$(get_secret gh-public-token)"
+          GIT_COMMIT="$(get_env commit-id "")"
+          PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          if [ -z "$GIT_COMMIT" ]; then echo "commit-id not set - skipping security check statuses."; exit 0; fi
+
+          report() {
+            local stage="$1" context="$2" result state
+            result="$(get_data result "$stage" 2>/dev/null || true)"
+            case "$result" in
+              success) state="success" ;;
+              failure) state="failure" ;;
+              *) echo "No result for stage '$stage' ('$result') - not reporting $context."; return 0 ;;
+            esac
+            HTTP=$(curl -s -o /dev/null -w "%{http_code}" \
+              -X POST "https://api.github.com/repos/instana/nodejs/statuses/$GIT_COMMIT" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -d "{\"state\":\"$state\",\"target_url\":\"$PIPELINE_RUN_URL\",\"description\":\"Contribution pipeline: $stage $result\",\"context\":\"$context\"}")
+            echo "Reported $context as $state for $GIT_COMMIT (HTTP $HTTP)."
+          }
+
+          report detect-secrets "tekton/pr-code-checks/code-detect-secrets"
+          report branch-protection "tekton/pr-code-checks/code-branch-protection"
+          report vulnerability-scan "tekton/pr-code-checks/code-vulnerability-scan"
