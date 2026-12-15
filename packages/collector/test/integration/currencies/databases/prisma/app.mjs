@@ -106,13 +106,13 @@ app.get('/findMany', async (req, res) => {
   const error = req.query.error;
   try {
     if (error) {
-      const person = await prisma.person.findFirst({
+      await prisma.person.findFirst({
         where: {
           // will trigger an error since there is no "email" attribute, only "name"
           email: 'brainy@smurf.org'
         }
       });
-      res.send(person.toString());
+      res.send('findFirst did not throw');
     } else {
       const people = await prisma.person.findMany();
       res.json(people);

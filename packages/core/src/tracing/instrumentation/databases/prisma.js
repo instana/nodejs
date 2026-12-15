@@ -242,7 +242,7 @@ function instrumentedRequest(ctx, originalRequest, argsForOriginalRequest) {
         })
         .catch(error => {
           finishSpan(error, span);
-          return error;
+          throw error;
         });
     }
   });
