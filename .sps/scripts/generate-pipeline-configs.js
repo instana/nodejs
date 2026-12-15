@@ -44,7 +44,7 @@ const ALL_TARGETS = ['default', ...ALL_CURRENCY_GROUPS, ...ALL_SIMPLE_TARGETS];
 
 // 'manual' folder is identical to 'main' (ci-listener, code-build tasks)
 // 'contribution' folder is identical to 'manual', but with the security checks (code-checks) enabled.
-// It is used to run fork PRs (see .sps/scripts/run-fork-pr.sh), because PR triggers do not run for forks.
+// It is used to run fork PRs (see .sps/scripts/run-contribution-pr.sh), because PR triggers do not run for forks.
 
 const TARGET = whatArg ? whatArg.split('=')[1] : null;
 const NODE_IMAGE = 'mirror.gcr.io/library/node:24';

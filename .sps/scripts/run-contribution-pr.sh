@@ -6,12 +6,12 @@
 # security checks enabled, see .sps/contribution/).
 #
 # Usage:
-#   .sps/scripts/run-fork-pr.sh <pr-number> [run-pipeline-options]
+#   .sps/scripts/run-contribution-pr.sh <pr-number> [run-pipeline-options]
 #
 # Examples:
-#   .sps/scripts/run-fork-pr.sh 1234
-#   .sps/scripts/run-fork-pr.sh 1234 --node-version 20
-#   .sps/scripts/run-fork-pr.sh 1234 --trigger collector-currencies-async --node-version 22,24
+#   .sps/scripts/run-contribution-pr.sh 1234
+#   .sps/scripts/run-contribution-pr.sh 1234 --node-version 20
+#   .sps/scripts/run-contribution-pr.sh 1234 --trigger collector-currencies-async --node-version 22,24
 #
 
 set -euo pipefail
