@@ -3,6 +3,18 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.11.2](https://github.com/instana/nodejs/compare/v6.11.1...v6.11.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* bumped @opentelemetry/sdk-trace-base from 2.9.0 to 2.12.0 ([#2911](https://github.com/instana/nodejs/issues/2911)) ([7babdec](https://github.com/instana/nodejs/commit/7babdecd97a92c08e6870414bb1df726786afe56))
+* rethrowed errors from instrumented promise chains instead of resolving with them ([#2905](https://github.com/instana/nodejs/issues/2905)) ([5161ade](https://github.com/instana/nodejs/commit/5161adea96c992debd4eaf92fd8a4418949da7a3))
+
+
+
+
+
 ## [6.11.1](https://github.com/instana/nodejs/compare/v6.11.0...v6.11.1) (2026-12-10)
 
 
