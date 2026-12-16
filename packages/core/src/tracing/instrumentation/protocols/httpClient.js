@@ -16,6 +16,7 @@ const {
   mergeExtraHeadersFromServerResponseOrClientRequest
 } = require('./captureHttpHeadersUtil');
 const constants = require('../../constants');
+const { HTTP_CLIENT_SPAN_NAME } = require('../../spanNameMapper');
 const cls = require('../../cls');
 const hook = require('../../../util/hook');
 const tracingHeaders = require('../../tracingHeaders');
@@ -201,7 +202,7 @@ function instrument(coreModule, forceHttps) {
     cls.ns.run(() => {
       // NOTE: Check for parentSpan existence, because of allowRootExitSpan is being enabled
       const span = cls.startSpan({
-        spanName: 'node.http.client',
+        spanName: HTTP_CLIENT_SPAN_NAME,
         kind: constants.EXIT,
         traceId: parentSpan?.t,
         parentSpanId: parentSpan?.s
