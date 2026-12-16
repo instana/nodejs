@@ -26,3 +26,5 @@ example-apps/eum-serverless-collector/.angular
 
 bin/vulnerability/app
 .npm-offline-cache
+
+test/performance/results
