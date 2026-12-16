@@ -67,6 +67,7 @@
     "test:ci:serverless-collector": "lerna run test:ci --stream --scope=@instana/serverless-collector",
     "test:ci:shared-metrics": "lerna run test:ci --stream --scope=@instana/shared-metrics",
     "test:ci:long-running": "lerna run test:ci:long-running --stream",
+    "test:performance": "mocha --config test/performance/.mocharc.js && node test/performance/compare.js",
     "typecheck": "tsc",
     "verify": "lerna run verify --stream",
     "depcheck": "lerna exec 'npx depcheck --skip-missing --ignores nan,@types/*' --stream"
