@@ -7,6 +7,11 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 PACKAGES=("packages/collector" "packages/core" "packages/shared-metrics")
 
+# Optional dependencies that contain native (C++) code. The zip must only contain pure JS dependencies for fedramp,
+# so these are removed before packing. All other optional dependencies (e.g. tar) are pure JS and kept.
+# Keep this list in sync with the optionalDependencies of the packages listed above.
+NATIVE_DEPS=("@instana/autoprofile" "event-loop-stats" "gcstats.js")
+
 COLLECTOR_PKG_JSON="$REPO_ROOT/packages/collector/package.json"
 
 if command -v node >/dev/null 2>&1 && [ -f "$COLLECTOR_PKG_JSON" ]; then
@@ -56,8 +61,8 @@ tar -xzf "$COLLECTOR_TGZ" -C "$TMPDIR"
 echo "Running: 'cd $TMPDIR/package'"
 cd "$TMPDIR/package"
 
-echo "Running: 'npm install --omit=optional --omit=dev' in $TMPDIR/package"
-npm install --omit=optional --omit=dev
+echo "Running: 'npm install --omit=dev --ignore-scripts' in $TMPDIR/package"
+npm install --omit=dev --ignore-scripts
 
 CORE_TGZ="$TMPDIR/core.tgz"
 SHARED_TGZ="$TMPDIR/shared-metrics.tgz"
@@ -75,17 +80,24 @@ else
 fi
 
 if [ ${#INSTALL_ARGS[@]} -gt 0 ]; then
-  echo -n "Running: npm install --omit=optional --omit=dev ${INSTALL_ARGS[@]}"
+  echo "Running: npm install --omit=dev --ignore-scripts ${INSTALL_ARGS[*]}"
 
-  for _p in "${INSTALL_ARGS[@]}"; do
-    echo -n " $_p"
-  done
-  echo
-
-  npm install --omit=optional --omit=dev --ignore-scripts "${INSTALL_ARGS[@]}"
+  npm install --omit=dev --ignore-scripts "${INSTALL_ARGS[@]}"
 else
   echo "No additional tgz packages to install"
 fi
+
+# Remove native (C++) optional dependencies, the zip must only contain pure JS dependencies.
+for DEP in "${NATIVE_DEPS[@]}"; do
+  echo "Running: 'npm remove $DEP --ignore-scripts'"
+  npm remove "$DEP" --ignore-scripts >/dev/null 2>&1 || true
+
+  # Transitive dependencies (e.g. optional dependencies of shared-metrics) are not removed by npm remove.
+  if [ -d "node_modules/$DEP" ]; then
+    echo "Removing leftover node_modules/$DEP"
+    rm -rf "node_modules/$DEP"
+  fi
+done
 
 if command -v node >/dev/null 2>&1; then
   VERSION=$(node -e "console.log(require('./package.json').version)")
