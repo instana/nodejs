@@ -13,6 +13,7 @@ const detectLibc = require('detect-libc');
 
 /** @type {any} */
 let tar;
+let usingExternalTarDependency = true;
 try {
   // tar@8 requires Node >= 22. It is an optional dependency and may not be installed (e.g. on Node 18/20).
   // @ts-ignore
@@ -20,6 +21,12 @@ try {
   tar = require('tar');
 } catch (e) {
   // tar is an optional dependency and might not be available
+}
+
+if (!tar) {
+  // tar is not available (Node.js < 22): fall back to our minimal tar.x implementation.
+  tar = require('./untar');
+  usingExternalTarDependency = false;
 }
 
 /** @type {import('@instana/core/src/core').GenericLogger} */
@@ -30,6 +37,12 @@ let logger;
  */
 exports.init = function init(config) {
   logger = config.logger;
+
+  logger.debug(
+    usingExternalTarDependency
+      ? "Using the optional 'tar' dependency to unpack precompiled add-ons."
+      : 'Using the untar inhouse implementation to unpack precompiled add-ons.'
+  );
 };
 
 /**
@@ -197,15 +210,6 @@ function copyPrecompiled(opts, loaderEmitter, callback) {
 
     logger.info(`Found a precompiled version for ${opts.nativeModuleName} ${label}, unpacking.`);
 
-    if (!tar) {
-      logger.debug(
-        `Skipping precompiled addon extraction for ${opts.nativeModuleName}: 'tar' module is not available. ` +
-          'GC and event-loop metrics will not be available.'
-      );
-      callback(false);
-      return;
-    }
-
     // minizlib (bundled in tar) patches Buffer.concat temporarily during decompression.
     // In sandboxed environments (e.g. n8n Task Runner), Buffer.concat becomes non-writable
     // after startup. The patch fires inside an async stream listener.
@@ -221,11 +225,15 @@ function copyPrecompiled(opts, loaderEmitter, callback) {
       return;
     }
 
-    tar
-      .x({
-        cwd: os.tmpdir(),
-        file: precompiledTarGzPath
-      })
+    // Promise.resolve().then(...) makes sure that synchronous throws of tar.x (tar package or our built-in
+    // fallback) end up in the catch handler below and are handled like asynchronous failures.
+    Promise.resolve()
+      .then(() =>
+        tar.x({
+          cwd: os.tmpdir(),
+          file: precompiledTarGzPath
+        })
+      )
       .then(() => {
         // See below for the reason why we append 'precompiled' to the path.
         const targetDir = path.join(opts.nativeModulePath, 'precompiled');
