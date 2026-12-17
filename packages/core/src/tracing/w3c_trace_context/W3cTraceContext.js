@@ -38,6 +38,12 @@ function W3cTraceContext() {
   this.instanaTraceId = undefined;
   // the parent ID from the in key-value pair from the tracestate header
   this.instanaParentId = undefined;
+  // optional sampling metadata from the in key-value pair (pr, ty)
+  this.instanaPrecision = undefined;
+  this.instanaSamplingType = undefined;
+  // optional sampling metadata extracted from the ot key-value pair (th, rv)
+  this.otelThreshold = undefined;
+  this.otelRandomValue = undefined;
   // the non-Instana key-value pairs that come after the in key-value pair
   this.traceStateTail = undefined;
 }
@@ -160,7 +166,9 @@ W3cTraceContext.prototype.renderTraceState = function renderTraceState() {
 
 W3cTraceContext.prototype.renderInstanaTraceStateValue = function renderInstanaTraceStateValue() {
   if (this.instanaTraceId && this.instanaParentId) {
-    return `${constants.w3cInstanaEquals + this.instanaTraceId};${this.instanaParentId}`;
+    let value = `${constants.w3cInstanaEquals + this.instanaTraceId};${this.instanaParentId}`;
+    // TODO: append ;pr:<pr>;ty:<ty> when instanaPrecision / instanaSamplingType are set
+    return value;
   } else {
     return null;
   }
@@ -182,11 +190,18 @@ W3cTraceContext.prototype.resetTraceState = function resetTraceState() {
  * - upserts the in key-value pair in tracestate to the given trace ID and span ID, and moved to the leftmost position.
  * @param {string} instanaTraceId
  * @param {string} instanaParentId
+ * @param {{ sampled?: boolean, pr?: number, ty?: number }} [options]
  */
-W3cTraceContext.prototype.updateParent = function updateParent(instanaTraceId, instanaParentId) {
+W3cTraceContext.prototype.updateParent = function updateParent(instanaTraceId, instanaParentId, options = {}) {
   this.instanaTraceId = instanaTraceId;
   this.instanaParentId = instanaParentId;
   this.traceParentParentId = instanaParentId;
+  if (options.pr != null) {
+    this.instanaPrecision = options.pr;
+  }
+  if (options.ty != null) {
+    this.instanaSamplingType = options.ty;
+  }
   if (this.traceStateHead && this.traceStateTail) {
     this.traceStateTail = this.traceStateHead.concat(this.traceStateTail);
   } else if (this.traceStateHead) {
@@ -198,7 +213,28 @@ W3cTraceContext.prototype.updateParent = function updateParent(instanaTraceId, i
 
   // Remove everything from traceStateHead to move the in key-value pair to the leftmost position.
   this.traceStateHead = null;
-  this.sampled = true;
+  this.sampled = typeof options.sampled === 'boolean' ? options.sampled : true;
+};
+
+/**
+ * Updates or strips the `ot` tracestate entry according to sampling / inheritance rules.
+ *
+ * @param {{ th?: string, rv?: string, stripTh?: boolean }} [otUpdate]
+ */
+W3cTraceContext.prototype.updateOtelTraceState = function updateOtelTraceState(otUpdate) {
+  if (!otUpdate) {
+    return;
+  }
+  if (otUpdate.th != null) {
+    this.otelThreshold = otUpdate.th;
+  }
+  if (otUpdate.rv != null) {
+    this.otelRandomValue = otUpdate.rv;
+  }
+  if (otUpdate.stripTh) {
+    this.otelThreshold = undefined;
+  }
+  // TODO: serialize/mutate `ot=...` in traceStateTail when creating new trace or stripping th
 };
 
 /**

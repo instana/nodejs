@@ -1636,3 +1636,16 @@ exports.update = function update({ externalConfig = {}, source, target = current
 
   return currentConfig;
 };
+
+/**
+ * Returns the full current config or a dot-delimited nested path (e.g. 'tracing.sampling').
+ *
+ * @param {string} [configPath]
+ * @returns {*}
+ */
+exports.get = function get(configPath) {
+  if (!configPath) {
+    return currentConfig;
+  }
+  return configPath.split('.').reduce((acc, key) => (acc != null ? acc[key] : undefined), currentConfig);
+};
