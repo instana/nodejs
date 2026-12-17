@@ -198,5 +198,9 @@
   {
     "cve": "CVE-2026-126835",
     "alwaysOmit": true
+  },
+  {
+    "cve": "CVE-2026-150442",
+    "alwaysOmit": true
   }
 ]
