@@ -1,6 +1,6 @@
 {
   "name": "@instana/opentelemetry-sampler",
-  "version": "6.11.2",
+  "version": "6.11.3",
   "description": "OpenTelemetry Instana sampler",
   "keywords": [
     "opentelemetry",

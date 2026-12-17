@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.11.3](https://github.com/instana/nodejs/compare/v6.11.2...v6.11.3) (2026-12-17)
+
+
+### Bug Fixes
+
+* bumped semver from v7.8.5 to v7.8.6 ([dfbf704](https://github.com/instana/nodejs/commit/dfbf704b9f53f9cf251080ff223dbd0d0c40d034))
+
+
+
+
+
 ## [6.11.2](https://github.com/instana/nodejs/compare/v6.11.1...v6.11.2) (2026-12-16)
 
 **Note:** Version bump only for package @instana/shared-metrics
