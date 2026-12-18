@@ -25,7 +25,6 @@ const reducedSpanKey = 'com.instana.reduced';
 const tracingLevelKey = 'com.instana.tl';
 const w3cTraceContextKey = 'com.instana.w3ctc';
 const baggageKey = 'com.instana.baggage';
-const samplingDecisionKey = 'com.instana.sampling';
 
 // eslint-disable-next-line no-undef-init
 /** @type {String} */
@@ -402,22 +401,22 @@ function startSpan(spanAttributes = {}) {
     span,
     parentSpan,
     w3cTraceContext,
-    incomingHeaders,
-    clsSamplingDecision: ns.get(samplingDecisionKey)
+    incomingHeaders
   });
 
   if (evaluation.action === 'IGNORE') {
-    if (w3cTraceContext) {
-      w3cTraceContext.updateParent(span.t, span.s, { sampled: !evaluation.suppressDownstream });
-      span.addCleanup(ns.set(w3cTraceContextKey, w3cTraceContext));
-    }
-    return setIgnoredSpan({
+    const ignoredSpan = setIgnoredSpan({
       spanName: span.n,
       kind: span.k,
       traceId: span.t,
       parentId: span.p,
       data: span.data
     });
+    if (w3cTraceContext) {
+      w3cTraceContext.updateParent(span.t, span.s, { sampled: !ignoredSpan.shouldSuppressDownstream });
+      ignoredSpan.addCleanup(ns.set(w3cTraceContextKey, w3cTraceContext));
+    }
+    return ignoredSpan;
   }
 
   if (w3cTraceContext) {
@@ -443,7 +442,6 @@ function startSpan(spanAttributes = {}) {
     if (span.k === ENTRY) {
       setTracingLevel('0');
     }
-    span.addCleanup(ns.set(samplingDecisionKey, false));
     return setUnsampledSpan({
       spanName: span.n,
       kind: span.k,
@@ -457,8 +455,6 @@ function startSpan(spanAttributes = {}) {
   if (evaluation.sm) {
     span.sm = evaluation.sm;
   }
-  span.addCleanup(ns.set(samplingDecisionKey, true));
-
   if (span.k === ENTRY) {
     // Make the entry span available independently (even if getCurrentSpan would return an intermediate or an exit at
     // any given moment). This is used by the instrumentations of web frameworks like Express.js to add path templates
@@ -580,7 +576,6 @@ function applyUnsampledTraceContext(incomingHeaders) {
     ty: hasOtTh ? 1 : undefined
   });
   ns.set(w3cTraceContextKey, w3cTraceContext);
-  ns.set(samplingDecisionKey, false);
 }
 
 /**
@@ -913,7 +908,6 @@ module.exports = {
   tracingLevelKey,
   w3cTraceContextKey,
   baggageKey,
-  samplingDecisionKey,
   ns,
   init,
   activate,
