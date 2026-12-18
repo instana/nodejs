@@ -93,6 +93,74 @@ for DEP in "${NATIVE_DEPS[@]}"; do
   npm uninstall "$DEP" --ignore-scripts >/dev/null 2>&1 || true
 done
 
+# Transitive dependencies (e.g. optional dependencies of shared-metrics) are not removed by npm uninstall. Every
+# npm uninstall re-reifies the tree and would reinstall them, so they must be deleted after all npm commands ran.
+for DEP in "${NATIVE_DEPS[@]}"; do
+  if [ -d "node_modules/$DEP" ]; then
+    echo "Removing leftover node_modules/$DEP"
+    rm -rf "node_modules/$DEP"
+  fi
+done
+
+# The tgz installs above leave file: references to the temp dir in package.json. Replace them with the installed
+# versions so the package.json in the zip does not point to paths that only exist on this machine.
+for DEP in "@instana/core" "@instana/shared-metrics"; do
+  if [ -f "node_modules/$DEP/package.json" ]; then
+    DEP_VERSION=$(node -p "require('./node_modules/$DEP/package.json').version")
+    echo "Running: 'npm pkg set dependencies.$DEP=$DEP_VERSION'"
+    npm pkg set "dependencies.$DEP=$DEP_VERSION"
+  fi
+done
+
+# The lockfiles still contain file: entries for the tgz installs and list the removed native dependencies. Update
+# them to match the cleaned up node_modules and package.json: point the two tgz packages to their registry
+# versions, and drop the native dependencies together with their dependencies that are no longer used by anyone.
+# The integrity of the local tgz files does not match the registry tarballs, so it is removed.
+echo "Updating package-lock.json and node_modules/.package-lock.json"
+node - "${NATIVE_DEPS[@]}" <<'EOF'
+const fs = require('fs');
+
+const nativeDeps = process.argv.slice(2);
+const tgzDeps = ['@instana/core', '@instana/shared-metrics'];
+
+for (const file of ['package-lock.json', 'node_modules/.package-lock.json']) {
+  if (!fs.existsSync(file)) continue;
+
+  const lock = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const pkgs = lock.packages;
+
+  for (const name of tgzDeps) {
+    const entry = pkgs[`node_modules/${name}`];
+    if (!entry) continue;
+    entry.resolved = `https://registry.npmjs.org/${name}/-/${name.split('/').pop()}-${entry.version}.tgz`;
+    delete entry.integrity;
+    if (pkgs[''] && pkgs[''].dependencies) pkgs[''].dependencies[name] = entry.version;
+  }
+
+  const orphanCandidates = new Set();
+  for (const name of nativeDeps) {
+    const entry = pkgs[`node_modules/${name}`];
+    if (!entry) continue;
+    Object.keys(entry.dependencies || {}).forEach(dep => orphanCandidates.add(dep));
+    delete pkgs[`node_modules/${name}`];
+  }
+
+  for (const dep of orphanCandidates) {
+    const stillUsed = Object.values(pkgs).some(
+      p => (p.dependencies && p.dependencies[dep]) ||
+        (p.optionalDependencies && p.optionalDependencies[dep]) ||
+        (p.peerDependencies && p.peerDependencies[dep])
+    );
+    if (!stillUsed) {
+      delete pkgs[`node_modules/${dep}`];
+      fs.rmSync(`node_modules/${dep}`, { recursive: true, force: true });
+    }
+  }
+
+  fs.writeFileSync(file, `${JSON.stringify(lock, null, 2)}\n`);
+}
+EOF
+
 if command -v node >/dev/null 2>&1; then
   VERSION=$(node -e "console.log(require('./package.json').version)")
   NAME=$(node -e "console.log(require('./package.json').name.replace('@instana/',''))")
