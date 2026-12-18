@@ -80,7 +80,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1185.0"
+        "v": "3.1188.0"
       }
     ],
     "group": "cloud"
@@ -97,7 +97,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1185.0"
+        "v": "3.1188.0"
       }
     ],
     "group": "cloud"
@@ -114,7 +114,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1185.0"
+        "v": "3.1188.0"
       }
     ]
   },
@@ -130,7 +130,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1185.0"
+        "v": "3.1188.0"
       }
     ],
     "group": "cloud"
@@ -147,7 +147,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1185.0"
+        "v": "3.1188.0"
       }
     ],
     "group": "cloud"
@@ -164,7 +164,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1185.0"
+        "v": "3.1188.0"
       }
     ],
     "group": "cloud"
@@ -181,7 +181,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1185.0"
+        "v": "3.1188.0"
       }
     ],
     "group": "cloud"
@@ -198,7 +198,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1185.0"
+        "v": "3.1188.0"
       }
     ]
   },
@@ -214,7 +214,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1185.0"
+        "v": "3.1188.0"
       }
     ]
   },
@@ -230,7 +230,7 @@
     "core": false,
     "versions": [
       {
-        "v": "9.5.1",
+        "v": "9.6.0",
         "node": ">=20"
       },
       {
@@ -254,7 +254,7 @@
     "core": false,
     "versions": [
       {
-        "v": "6.4.1",
+        "v": "6.5.0",
         "node": ">=22",
         "overrides": {
           "@grpc/grpc-js": "^1.14.5"
@@ -595,7 +595,7 @@
     "core": false,
     "versions": [
       {
-        "v": "16.2.0",
+        "v": "16.3.0",
         "esmOnly": true,
         "node": ">=22"
       },
@@ -667,7 +667,7 @@
     "core": false,
     "versions": [
       {
-        "v": "6.4.3"
+        "v": "6.5.0"
       }
     ]
   },
@@ -861,7 +861,7 @@
     "core": false,
     "versions": [
       {
-        "v": "9.13.2",
+        "v": "9.13.3",
         "node": ">=20.19"
       },
       {
@@ -931,7 +931,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.26.1"
+        "v": "3.26.4"
       }
     ],
     "group": "databases"
@@ -1515,7 +1515,7 @@
     "group": "messaging",
     "versions": [
       {
-        "v": "2.20.0",
+        "v": "2.21.0",
         "esmOnly": true,
         "node": ">=22"
       }
