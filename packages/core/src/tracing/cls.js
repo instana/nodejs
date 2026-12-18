@@ -11,8 +11,10 @@ const tracingUtil = require('./tracingUtil');
 const { ENTRY, EXIT, INTERMEDIATE, isExitSpan } = require('./constants');
 const hooked = require('./clsHooked');
 const tracingMetrics = require('./metrics');
-const { applyFilter } = require('../util/spanFilter');
+const samplingUtil = require('./samplingUtil');
+const spanEvaluator = require('./spanEvaluator');
 const baggageUtil = require('./baggage');
+const w3c = require('./w3c_trace_context');
 
 /** @type {import('../core').GenericLogger} */
 let logger;
@@ -296,6 +298,43 @@ class InstanaIgnoredSpan extends InstanaSpan {
 }
 
 /**
+ * Represents a span dropped by head-based sampling / TVM.
+ * Keeps trace/span IDs accessible via `instana.currentSpan()`, never transmits to spanBuffer,
+ * and always suppresses downstream propagation (`X-INSTANA-L: 0` + `traceparent` `-00`).
+ */
+class InstanaUnsampledSpan extends InstanaSpan {
+  /**
+   * @param {string} name
+   * @param {object} data
+   */
+  constructor(name, data) {
+    super(name, data);
+    this.shouldSuppressDownstream = true;
+  }
+
+  transmit() {
+    if (!this.transmitted && !this.manualEndMode) {
+      this.cleanup();
+      this.transmitted = true;
+    }
+  }
+
+  transmitManual() {
+    if (!this.transmitted) {
+      this.cleanup();
+      this.transmitted = true;
+    }
+  }
+
+  cancel() {
+    if (!this.transmitted) {
+      this.cleanup();
+      this.transmitted = true;
+    }
+  }
+}
+
+/**
  * Start a new span and set it as the current span.
  * @param {Object} spanAttributes
  * @param {string} [spanAttributes.spanName]
@@ -308,7 +347,7 @@ class InstanaIgnoredSpan extends InstanaSpan {
  */
 
 function startSpan(spanAttributes = {}) {
-  let { spanName, kind, traceId, parentSpanId, w3cTraceContext, spanData } = spanAttributes;
+  let { spanName, kind, traceId, parentSpanId, w3cTraceContext, spanData, incomingHeaders } = spanAttributes;
 
   tracingMetrics.incrementOpened();
   if (!kind || (kind !== ENTRY && kind !== EXIT && kind !== INTERMEDIATE)) {
@@ -357,25 +396,67 @@ function startSpan(spanAttributes = {}) {
     w3cTraceContext = parentW3cTraceContext.clone();
   }
 
-  if (w3cTraceContext) {
-    w3cTraceContext.updateParent(span.t, span.s);
-    span.addCleanup(ns.set(w3cTraceContextKey, w3cTraceContext));
-  }
+  // Unified evaluation: ignoreEndpoints (spanFilter) -> sampling / TVM (samplingUtil)
+  // ignoreEndpoints takes priority: if the span matches an ignore rule, no sampling decision is needed. The span is
+  // simply ignored and only the tracestate header is updated where required.
+  const evaluation = spanEvaluator.evaluate({
+    span,
+    parentSpan,
+    w3cTraceContext,
+    incomingHeaders
+  });
 
-  const spanIsTraced = applyFilter(span);
-
-  // If the span was filtered out, we do not process it further.
-  // Instead, we return an 'InstanaIgnoredSpan' instance to explicitly indicate that it was excluded from tracing.
-  if (!spanIsTraced) {
-    return setIgnoredSpan({
+  if (evaluation.action === 'IGNORE') {
+    const ignoredSpan = setIgnoredSpan({
       spanName: span.n,
       kind: span.k,
       traceId: span.t,
       parentId: span.p,
       data: span.data
     });
+    if (w3cTraceContext) {
+      w3cTraceContext.updateParent(span.t, span.s, { sampled: !ignoredSpan.shouldSuppressDownstream });
+      ignoredSpan.addCleanup(ns.set(w3cTraceContextKey, w3cTraceContext));
+    }
+    return ignoredSpan;
   }
 
+  if (w3cTraceContext) {
+    w3cTraceContext.updateOtelTraceState(evaluation.otUpdate);
+    w3cTraceContext.updateParent(span.t, span.s, {
+      sampled: evaluation.sampled,
+      pr: evaluation.inMetadata?.pr,
+      ty: evaluation.inMetadata?.ty
+    });
+    span.addCleanup(ns.set(w3cTraceContextKey, w3cTraceContext));
+  } else if (!evaluation.sampled) {
+    const unsampledContext = w3c.createEmptyUnsampled(span.t, span.s);
+    unsampledContext.updateOtelTraceState(evaluation.otUpdate);
+    unsampledContext.updateParent(span.t, span.s, {
+      sampled: false,
+      pr: evaluation.inMetadata?.pr,
+      ty: evaluation.inMetadata?.ty
+    });
+    span.addCleanup(ns.set(w3cTraceContextKey, unsampledContext));
+  }
+
+  if (evaluation.action === 'DROP') {
+    if (span.k === ENTRY) {
+      setTracingLevel('0');
+    }
+    return setUnsampledSpan({
+      spanName: span.n,
+      kind: span.k,
+      traceId: span.t,
+      spanId: span.s,
+      parentId: span.p,
+      data: span.data
+    });
+  }
+
+  if (evaluation.sm) {
+    span.sm = evaluation.sm;
+  }
   if (span.k === ENTRY) {
     // Make the entry span available independently (even if getCurrentSpan would return an intermediate or an exit at
     // any given moment). This is used by the instrumentations of web frameworks like Express.js to add path templates
@@ -435,6 +516,68 @@ function putPseudoSpan(spanName, kind, traceId, spanId) {
   // this span is transmitted.
   span.addCleanup(ns.set(currentSpanKey, span));
   return span;
+}
+
+/**
+ * Stores an unsampled span in CLS (no spanBuffer submission, suppresses downstream).
+ *
+ * @param {Object} options
+ * @param {string} options.spanName
+ * @param {number} options.kind
+ * @param {string} options.traceId
+ * @param {string} options.spanId
+ * @param {string} [options.parentId]
+ * @param {Object} [options.data]
+ * @returns {InstanaUnsampledSpan}
+ */
+function setUnsampledSpan({ spanName, kind, traceId, spanId, parentId, data = {} }) {
+  const span = new InstanaUnsampledSpan(spanName, data);
+  span.k = kind || EXIT;
+  span.t = traceId;
+  span.p = parentId;
+  span.s = spanId;
+
+  if (span.k === ENTRY) {
+    span.addCleanup(ns.set(currentEntrySpanKey, span));
+  }
+  span.addCleanup(ns.set(currentSpanKey, span));
+  return span;
+}
+
+/**
+ * Called by entry instrumentations when an incoming request is already suppressed
+ * (e.g. X-INSTANA-L: 0 or traceparent -00), ensuring `in=` is still added to tracestate
+ * and `ot` is preserved / updated per sampling rules before returning early.
+ *
+ * @param {Object} incomingHeaders
+ */
+function applyUnsampledTraceContext(incomingHeaders) {
+  const w3cTraceContext = incomingHeaders?.w3cTraceContext;
+  if (!w3cTraceContext) {
+    return;
+  }
+
+  // Only update `in=` on suppressed requests when sampling is configured or when continuing
+  // an unsampled W3C/OTel trace (i.e. traceparent -00 without explicit X-INSTANA-L=0).
+  const isW3cUnsampledWithoutInstanaLevel =
+    w3cTraceContext.traceParentValid && typeof incomingHeaders.level !== 'string' && !w3cTraceContext.sampled;
+  if (!samplingUtil.isSamplingConfigured() && !isW3cUnsampledWithoutInstanaLevel) {
+    return;
+  }
+
+  const traceId = incomingHeaders.traceId || w3cTraceContext.traceParentTraceId || tracingUtil.generateRandomTraceId();
+  const spanId = tracingUtil.generateRandomSpanId();
+  const hasOtTh = w3cTraceContext.otelThreshold != null;
+
+  // TODO(sampling): if disableW3cSampledFlagInheritance is enabled, call
+  // w3cTraceContext.updateOtelTraceState({ stripTh: true }) so downstream services do not inherit/use the
+  // upstream OTel threshold (`th`) for sampling or backend upsampling while `rv` is preserved.
+  w3cTraceContext.updateParent(traceId, spanId, {
+    sampled: false,
+    pr: hasOtTh ? 4 : undefined,
+    ty: hasOtTh ? 1 : undefined
+  });
+  ns.set(w3cTraceContextKey, w3cTraceContext);
 }
 
 /**
@@ -784,6 +927,7 @@ module.exports = {
   setTracingLevel,
   tracingLevel,
   tracingSuppressed,
+  applyUnsampledTraceContext,
   getAsyncContext,
   enterAsyncContext,
   leaveAsyncContext,

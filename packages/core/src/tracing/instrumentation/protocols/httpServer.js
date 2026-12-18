@@ -82,8 +82,9 @@ function shimEmit(realEmit) {
       }
 
       if (cls.tracingSuppressed()) {
-        // We still need to forward X-INSTANA-L and the W3C trace context; this happens in exit instrumentations
-        // (like httpClient.js).
+        // Ensure `in=` is still added to tracestate (with pr/ty if `ot.th` exists) and `ot` is preserved
+        // before forwarding X-INSTANA-L=0 + traceparent -00 downstream.
+        cls.applyUnsampledTraceContext(incomingHeaders);
         return realEmit.apply(originalThis, originalArgs);
       }
       // Capture the URL before application code gets access to the incoming message. Libraries like express manipulate
@@ -108,6 +109,7 @@ function shimEmit(realEmit) {
         traceId: incomingHeaders.traceId,
         parentSpanId: incomingHeaders.parentId,
         w3cTraceContext: w3cTraceContext,
+        incomingHeaders,
         spanData
       });
 

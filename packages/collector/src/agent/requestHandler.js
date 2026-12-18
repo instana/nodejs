@@ -27,6 +27,7 @@ let logger;
 const actionMapping = {
   'node.source': source.getSourceFile,
   'node.getModuleAnalysis': getModuleAnalysis.getModuleAnalysis
+  // TODO(sampling/tvm): add dynamic TVM config update handler -> coreConfig.update(...) + tracing.updateConfig(coreConfig.get())
 };
 
 /**

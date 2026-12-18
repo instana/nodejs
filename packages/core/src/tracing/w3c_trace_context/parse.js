@@ -118,6 +118,8 @@ function parseTraceState(traceStateRaw, parsed) {
     parsed.traceStateTail = null;
   }
 
+  // TODO(sampling): extract `ot` tracestate entry (th, rv) into parsed.otelThreshold / parsed.otelRandomValue
+  // without mutating the raw `ot` entry in traceStateHead / traceStateTail.
   parsed.traceStateValid = true;
 }
 
@@ -129,6 +131,7 @@ function parseInstanaTraceStateKeyValuePair(parsed, instanaKeyValuePair) {
   const fields = instanaKeyValuePair.substring(instanaVendorKeyOffset).split(';');
   parsed.instanaTraceId = normalizeId(fields[0], true);
   parsed.instanaParentId = normalizeId(fields[1], false);
+  // TODO(sampling): parse optional `pr` and `ty` fields from `in=` into parsed.instanaPrecision / parsed.instanaSamplingType.
 }
 
 /**
