@@ -1536,25 +1536,25 @@ function normalizePreloadOpentelemetry({ userConfig = {}, defaultConfig = {}, fi
  * @param {{ userConfig?: InstanaConfig|null, defaultConfig?: InstanaConfig, finalConfig?: InstanaConfig }} [options]
  */
 function normalizeOtlpExporter({ userConfig = {}, defaultConfig = {}, finalConfig = {} } = {}) {
-  userConfig.tracing.otlp = userConfig.tracing.otlp || {};
+  const inCodeOtlpConfig = userConfig.tracing.otlp || {};
 
   finalConfig.tracing.otlp = Object.assign({}, defaultConfig.tracing.otlp, finalConfig.tracing.otlp);
 
-  normalizeOtlpEnabled({ userConfig, defaultConfig, finalConfig });
-  normalizeOtlpEndpoint({ userConfig, defaultConfig, finalConfig });
-  normalizeOtlpTracesEndpoint({ userConfig, defaultConfig, finalConfig });
-  normalizeOtlpLogsEndpoint({ userConfig, defaultConfig, finalConfig });
-  normalizeOtlpHeaders({ userConfig, defaultConfig, finalConfig });
+  normalizeOtlpEnabled({ inCodeOtlpConfig, defaultConfig, finalConfig });
+  normalizeOtlpEndpoint({ inCodeOtlpConfig, defaultConfig, finalConfig });
+  normalizeOtlpTracesEndpoint({ inCodeOtlpConfig, defaultConfig, finalConfig });
+  normalizeOtlpLogsEndpoint({ inCodeOtlpConfig, defaultConfig, finalConfig });
+  normalizeOtlpHeaders({ inCodeOtlpConfig, defaultConfig, finalConfig });
 }
 
 /**
- * @param {{ userConfig?: InstanaConfig|null, defaultConfig?: InstanaConfig, finalConfig?: InstanaConfig }} [options]
+ * @param {{ inCodeOtlpConfig: otlpExporterOptions, defaultConfig: InstanaConfig, finalConfig: InstanaConfig }} options
  */
-function normalizeOtlpEnabled({ userConfig = {}, defaultConfig = {}, finalConfig = {} } = {}) {
+function normalizeOtlpEnabled({ inCodeOtlpConfig, defaultConfig, finalConfig }) {
   const { value, source } = util.resolve(
     {
       envValue: 'INSTANA_TRACING_OTLP_ENABLED',
-      inCodeValue: userConfig.tracing.otlp.enabled,
+      inCodeValue: inCodeOtlpConfig.enabled,
       defaultValue: defaultConfig.tracing.otlp.enabled
     },
     [validators.booleanValidator]
@@ -1571,13 +1571,13 @@ function normalizeOtlpEnabled({ userConfig = {}, defaultConfig = {}, finalConfig
 }
 
 /**
- * @param {{ userConfig?: InstanaConfig|null, defaultConfig?: InstanaConfig, finalConfig?: InstanaConfig }} [options]
+ * @param {{ inCodeOtlpConfig: otlpExporterOptions, defaultConfig: InstanaConfig, finalConfig: InstanaConfig }} options
  */
-function normalizeOtlpEndpoint({ userConfig = {}, defaultConfig = {}, finalConfig = {} } = {}) {
+function normalizeOtlpEndpoint({ inCodeOtlpConfig, defaultConfig, finalConfig }) {
   const { value, source } = util.resolve(
     {
       envValue: 'OTEL_EXPORTER_OTLP_ENDPOINT',
-      inCodeValue: userConfig.tracing.otlp.endpoint,
+      inCodeValue: inCodeOtlpConfig.endpoint,
       defaultValue: defaultConfig.tracing.otlp.endpoint
     },
     [validators.urlValidator]
@@ -1596,13 +1596,13 @@ function normalizeOtlpEndpoint({ userConfig = {}, defaultConfig = {}, finalConfi
 }
 
 /**
- * @param {{ userConfig?: InstanaConfig|null, defaultConfig?: InstanaConfig, finalConfig?: InstanaConfig }} [options]
+ * @param {{ inCodeOtlpConfig: otlpExporterOptions, defaultConfig: InstanaConfig, finalConfig: InstanaConfig }} options
  */
-function normalizeOtlpTracesEndpoint({ userConfig = {}, defaultConfig = {}, finalConfig = {} } = {}) {
+function normalizeOtlpTracesEndpoint({ inCodeOtlpConfig, defaultConfig, finalConfig }) {
   const { value, source } = util.resolve(
     {
       envValue: 'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT',
-      inCodeValue: userConfig.tracing.otlp.traces?.endpoint,
+      inCodeValue: inCodeOtlpConfig.traces?.endpoint,
       defaultValue: defaultConfig.tracing.otlp.traces?.endpoint
     },
     [validators.urlValidator]
@@ -1621,13 +1621,13 @@ function normalizeOtlpTracesEndpoint({ userConfig = {}, defaultConfig = {}, fina
 }
 
 /**
- * @param {{ userConfig?: InstanaConfig|null, defaultConfig?: InstanaConfig, finalConfig?: InstanaConfig }} [options]
+ * @param {{ inCodeOtlpConfig: otlpExporterOptions, defaultConfig: InstanaConfig, finalConfig: InstanaConfig }} options
  */
-function normalizeOtlpLogsEndpoint({ userConfig = {}, defaultConfig = {}, finalConfig = {} } = {}) {
+function normalizeOtlpLogsEndpoint({ inCodeOtlpConfig, defaultConfig, finalConfig }) {
   const { value, source } = util.resolve(
     {
       envValue: 'OTEL_EXPORTER_OTLP_LOGS_ENDPOINT',
-      inCodeValue: userConfig.tracing.otlp.logs?.endpoint,
+      inCodeValue: inCodeOtlpConfig.logs?.endpoint,
       defaultValue: defaultConfig.tracing.otlp.logs?.endpoint
     },
     [validators.urlValidator]
@@ -1646,13 +1646,13 @@ function normalizeOtlpLogsEndpoint({ userConfig = {}, defaultConfig = {}, finalC
 }
 
 /**
- * @param {{ userConfig?: InstanaConfig|null, defaultConfig?: InstanaConfig, finalConfig?: InstanaConfig }} [options]
+ * @param {{ inCodeOtlpConfig: otlpExporterOptions, defaultConfig: InstanaConfig, finalConfig: InstanaConfig }} options
  */
-function normalizeOtlpHeaders({ userConfig = {}, defaultConfig = {}, finalConfig = {} } = {}) {
+function normalizeOtlpHeaders({ inCodeOtlpConfig, defaultConfig, finalConfig }) {
   const { value, source } = util.resolve(
     {
       envValue: 'OTEL_EXPORTER_OTLP_HEADERS',
-      inCodeValue: userConfig.tracing.otlp.headers,
+      inCodeValue: inCodeOtlpConfig.headers,
       defaultValue: defaultConfig.tracing.otlp.headers
     },
     [validators.otlpHeadersValidator]
