@@ -89,14 +89,8 @@ fi
 
 # Remove native (C++) optional dependencies, the zip must only contain pure JS dependencies.
 for DEP in "${NATIVE_DEPS[@]}"; do
-  echo "Running: 'npm remove $DEP --ignore-scripts'"
-  npm remove "$DEP" --ignore-scripts >/dev/null 2>&1 || true
-
-  # Transitive dependencies (e.g. optional dependencies of shared-metrics) are not removed by npm remove.
-  if [ -d "node_modules/$DEP" ]; then
-    echo "Removing leftover node_modules/$DEP"
-    rm -rf "node_modules/$DEP"
-  fi
+  echo "Running: 'npm uninstall $DEP --ignore-scripts'"
+  npm uninstall "$DEP" --ignore-scripts >/dev/null 2>&1 || true
 done
 
 if command -v node >/dev/null 2>&1; then
