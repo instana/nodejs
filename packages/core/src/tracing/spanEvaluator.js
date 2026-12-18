@@ -5,6 +5,7 @@
 'use strict';
 
 const { applyFilter } = require('../util/spanFilter');
+const { HTTP_SERVER_SPAN_NAME } = require('./spanNameMapper');
 const samplingUtil = require('./samplingUtil');
 
 /**
@@ -50,6 +51,13 @@ exports.evaluate = function evaluate({ span, parentSpan, w3cTraceContext, incomi
       inMetadata: null,
       otUpdate: null
     };
+  }
+
+  // TODO: Sampling per HTTP route will be implemented here. For HTTP entry spans (span.data.http), look up a
+  //       route-specific sampling config (matched via http.operation and http.endpoints) and use it instead of the
+  //       global sampling threshold when evaluating sampling below.
+  if (span.n === HTTP_SERVER_SPAN_NAME && span.data?.http) {
+    // TODO: Look up the route-specific sampling config for span.data.http (operation + endpoints).
   }
 
   // 3. Evaluate sampling / TVM for root or incoming-header spans.

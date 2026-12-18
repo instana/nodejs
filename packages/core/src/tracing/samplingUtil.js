@@ -72,6 +72,8 @@ exports.shouldSample = function shouldSample(rv, threshold) {
  * @returns {boolean}
  */
 exports.isSamplingConfigured = function isSamplingConfigured() {
+  // TODO: Sampling per HTTP route: also return true when route-specific sampling rules are configured, even if no
+  //       global threshold is set (used by cls.applyUnsampledTraceContext).
   return samplingThreshold != null;
 };
 
@@ -86,6 +88,11 @@ exports.isRejected = function isRejected(traceId) {
 };
 
 /**
+ * Sampling threshold precedence (see also spanEvaluator.evaluate):
+ *   1. ignoreEndpoints (spanFilter) runs first and ignored spans never reach sampling.
+ *   2. A matching HTTP route sampling rule (TODO: not implemented yet) overrides the global threshold.
+ *   3. Otherwise the global sampling threshold applies.
+ *
  * Evaluates sampling across the 3 trace-origin scenarios:
  *   1. New Trace (no incoming traceparent or X-INSTANA-T/S)
  *   2. Continuing from OpenTelemetry (traceparent + ot in tracestate)
@@ -104,7 +111,13 @@ exports.isRejected = function isRejected(traceId) {
  * }}
  */
 exports.evaluateSampling = function evaluateSampling({ span, parentSpan, w3cTraceContext, incomingHeaders }) {
+  // TODO: Sampling per HTTP route: resolve the effective threshold once here, for HTTP server spans
+  //       (span.n === HTTP_SERVER_SPAN_NAME), from the matching route rule (http.operation + http.endpoints) or else
+  //       the global samplingThreshold. Scenarios 1 and 3 below must then use that resolved threshold instead of
+  //       reading samplingThreshold directly. Route templates (http.path_tpl) are not available at this point, since
+  //       frameworks set them after the span has started.
   // Fast-path when no sampling threshold is configured and no upstream unsampled context exists.
+  // TODO: Sampling per HTTP route: this fast-path must not be taken when route-specific rules are configured.
   if (samplingThreshold == null && !w3cTraceContext && !incomingHeaders) {
     return { sampled: true, sm: null, inMetadata: null, otUpdate: null };
   }
@@ -113,6 +126,7 @@ exports.evaluateSampling = function evaluateSampling({ span, parentSpan, w3cTrac
   const hasOtelTraceContext = Boolean(!hasInstanaUpstream && w3cTraceContext?.traceParentValid);
 
   // --- Scenario 1: Starting a New Trace (no incoming context) ---
+  // TODO: Sampling per HTTP route: use the route-specific threshold here (and in sm/otUpdate th) when a rule matches.
   if (!hasInstanaUpstream && !hasOtelTraceContext) {
     if (samplingThreshold == null) {
       return { sampled: true, sm: null, inMetadata: null, otUpdate: null };
@@ -152,6 +166,8 @@ exports.evaluateSampling = function evaluateSampling({ span, parentSpan, w3cTrac
   }
 
   // --- Scenario 3: Continuing a Trace from Instana ---
+  // TODO: Sampling per HTTP route: decide whether a route rule applies to continued traces, and if so, whether it
+  //       takes precedence over the upstream ot.th used for `th` below.
   const hasInstanaLevel = typeof incomingHeaders?.level === 'string';
   const sampled = hasInstanaLevel
     ? incomingHeaders.level.indexOf('0') !== 0

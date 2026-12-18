@@ -397,6 +397,8 @@ function startSpan(spanAttributes = {}) {
   }
 
   // Unified evaluation: ignoreEndpoints (spanFilter) -> sampling / TVM (samplingUtil)
+  // ignoreEndpoints takes priority: if the span matches an ignore rule, no sampling decision is needed. The span is
+  // simply ignored and only the tracestate header is updated where required.
   const evaluation = spanEvaluator.evaluate({
     span,
     parentSpan,
