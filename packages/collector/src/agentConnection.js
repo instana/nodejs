@@ -5,7 +5,7 @@
 
 'use strict';
 
-const { util, uninstrumentedHttp, uninstrumentedFs: fs } = require('@instana/core');
+const { util, uninstrumentedHttp, uninstrumentedFs: fs, tracing } = require('@instana/core');
 const pathUtil = require('path');
 const circularReferenceRemover = require('./util/removeCircular');
 const agentOpts = require('./agent/opts');
@@ -532,7 +532,10 @@ exports.sendTracingMetricsToAgent = function sendTracingMetricsToAgent(tracingMe
 function sendData({ path, data, cb, ignore404 = false, port }) {
   cb = util.atMostOnce(`callback for sendData: ${path}`, cb);
 
-  const payloadAsString = JSON.stringify(data, circularReferenceRemover());
+  // span.sm.th needs to be a JSON number, see writeThresholdAsJsonNumber.
+  const payloadAsString = tracing.samplingUtil.writeThresholdAsJsonNumber(
+    JSON.stringify(data, circularReferenceRemover())
+  );
   if (typeof logger.trace === 'function') {
     logger.trace(`Sending data to ${path}.`);
   } else {

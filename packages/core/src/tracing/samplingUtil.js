@@ -138,6 +138,25 @@ exports.decideForNewTrace = function decideForNewTrace(traceId) {
   };
 };
 
+// Matches the serialized span.sm object, where th is a quoted decimal string, e.g. "sm":{"s":1,"th":"36028797018963968"
+const SM_THRESHOLD_STRING_REGEX = /("sm":\{"s":\d+,"th":)"(\d+)"/g;
+
+/**
+ * The backend expects span.sm.th to be a JSON number (a long), but thresholds are up to 2^56, which a JS number cannot
+ * represent exactly (only up to 2^53), and BigInt cannot be serialized by JSON.stringify. That is why we keep th as a
+ * decimal string in the span objects and only turn it into a number token in the already serialized JSON.
+ * Quoted strings in user data cannot match, because their quotes are escaped in the serialized JSON.
+ *
+ * @param {string} serializedPayload the result of JSON.stringify for a span or a list of spans
+ * @returns {string}
+ */
+exports.writeThresholdAsJsonNumber = function writeThresholdAsJsonNumber(serializedPayload) {
+  if (serializedPayload.indexOf('"sm":{') === -1) {
+    return serializedPayload;
+  }
+  return serializedPayload.replace(SM_THRESHOLD_STRING_REGEX, '$1$2');
+};
+
 /**
  * Derives the span.sm metadata for a trace that has been sampled upstream. The upstream decision is always respected,
  * it is never made again. span.sm is only added if the upstream sent a threshold in the ot key-value pair in

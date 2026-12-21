@@ -91,6 +91,47 @@ describe('tracing/samplingUtil', () => {
     });
   });
 
+  describe('writeThresholdAsJsonNumber', () => {
+    it('must write span.sm.th as a JSON number without losing precision', () => {
+      const threshold1 = '71337018097548656'; // rate 1%, larger than 2^53, so not exact as a JS number
+      const serialized = JSON.stringify([{ n: 'a', sm: { s: 1, th: threshold1, p: 4 } }]);
+      expect(samplingUtil.writeThresholdAsJsonNumber(serialized)).to.equal(
+        '[{"n":"a","sm":{"s":1,"th":71337018097548656,"p":4}}]'
+      );
+    });
+
+    it('must handle every span of a list', () => {
+      const serialized = JSON.stringify([
+        { sm: { s: 1, th: threshold50, p: 4 } },
+        { n: 'no sm' },
+        { sm: { s: 1, th: threshold25, p: 14 } }
+      ]);
+      expect(samplingUtil.writeThresholdAsJsonNumber(serialized)).to.equal(
+        `[{"sm":{"s":1,"th":${threshold50},"p":4}},{"n":"no sm"},{"sm":{"s":1,"th":${threshold25},"p":14}}]`
+      );
+    });
+
+    it('must not touch payloads without span.sm', () => {
+      const serialized = JSON.stringify({ n: 'a', data: { x: '1' } });
+      expect(samplingUtil.writeThresholdAsJsonNumber(serialized)).to.equal(serialized);
+    });
+
+    it('must not touch strings in user data that look like span.sm', () => {
+      const serialized = JSON.stringify([
+        { data: { header: '"sm":{"s":1,"th":"5"' }, sm: { s: 1, th: threshold50, p: 4 } }
+      ]);
+      const result = samplingUtil.writeThresholdAsJsonNumber(serialized);
+      // the user data is exactly as before, only the real span.sm.th has been turned into a number
+      expect(JSON.parse(result)[0].data.header).to.equal('"sm":{"s":1,"th":"5"');
+      expect(result).to.contain(`"th":${threshold50},"p":4}`);
+    });
+
+    it('must produce valid JSON', () => {
+      const serialized = JSON.stringify([{ sm: { s: 1, th: threshold10, p: 4 } }]);
+      expect(() => JSON.parse(samplingUtil.writeThresholdAsJsonNumber(serialized))).to.not.throw();
+    });
+  });
+
   describe('decideForNewTrace', () => {
     // rv is the last 14 hex digits of the trace ID. With the 50% threshold 0x80000000000000, rv 0x90000000000000 is
     // sampled and rv 0x10000000000000 is not.

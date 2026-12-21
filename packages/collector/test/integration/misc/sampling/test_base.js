@@ -15,9 +15,11 @@ const globalAgent = require('@_local/collector/test/globalAgent');
 const REQUESTS = 200;
 
 // 2^56 * (100 - rate) / 100
-const THRESHOLD_50 = '36028797018963968'; // 0x80000000000000
+// span.sm.th is sent to the agent as a JSON number (a long). The agent stub parses the body into a JS number, which is
+// exact for these two thresholds (2^55 and 3 * 2^54).
+const THRESHOLD_50 = 36028797018963968; // 0x80000000000000
 const EXPECTED_SM_50 = { s: 1, th: THRESHOLD_50, p: 4 };
-const THRESHOLD_25 = '54043195528445952'; // 0xc0000000000000
+const THRESHOLD_25 = 54043195528445952; // 0xc0000000000000
 
 const traceId = '0af7651916cd43dd8448eb211c80319c';
 const parentId = 'b7ad6b7169203331';

@@ -132,6 +132,7 @@ exports.sdk = sdk;
 exports.spanBuffer = spanBuffer;
 exports.supportedVersion = supportedVersion;
 exports.util = tracingUtil;
+exports.samplingUtil = samplingUtil;
 
 /**
  * @param {Array.<InstanaInstrumentedModule>} _additionalInstrumentationModules
