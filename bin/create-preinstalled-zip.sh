@@ -5,11 +5,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-PACKAGES=("packages/collector" "packages/core" "packages/shared-metrics")
-
 # Optional dependencies that contain native (C++) code. The zip must only contain pure JS dependencies for fedramp,
-# so these are removed before packing. All other optional dependencies (e.g. tar) are pure JS and kept.
-# Keep this list in sync with the optionalDependencies of the packages listed above.
+# so these are removed from package.json before packing and installing. All other optional dependencies (e.g. tar) are pure JS and kept.
+# Keep this list in sync with the optionalDependencies of collector, core, and shared-metrics.
 NATIVE_DEPS=("@instana/autoprofile" "event-loop-stats" "gcstats.js")
 
 COLLECTOR_PKG_JSON="$REPO_ROOT/packages/collector/package.json"
@@ -21,83 +19,89 @@ fi
 TMPDIR=$(mktemp -d "/tmp/collector-preinstalled-XXXX")
 echo "Using temp dir $TMPDIR"
 
-for PKG in "${PACKAGES[@]}"; do
-  PKG_DIR="$REPO_ROOT/$PKG"
-  echo "Packing package: $PKG_DIR"
-  cd "$PKG_DIR"
+# 1. Pack core
+echo "Packing core..."
+cd "$REPO_ROOT/packages/core"
+npm pack --pack-destination="$TMPDIR" >/dev/null
+mv "$TMPDIR"/instana-core-*.tgz "$TMPDIR/core.tgz"
 
-  PKG_BASENAME=$(basename "$PKG_DIR")
+# 2. Pack shared-metrics with native optionalDependencies stripped (@instana/core keeps its version range and is satisfied by the local core.tgz)
+echo "Staging and packing shared-metrics..."
+cd "$REPO_ROOT/packages/shared-metrics"
+npm pack --pack-destination="$TMPDIR" >/dev/null
+mkdir -p "$TMPDIR/shared-metrics-staging"
+tar -xzf "$TMPDIR"/instana-shared-metrics-*.tgz -C "$TMPDIR/shared-metrics-staging"
 
-  rm -f ${PKG_BASENAME}-*.tgz || true
+TMPDIR_PATH="$TMPDIR" node - "${NATIVE_DEPS[@]}" <<'EOF'
+const fs = require('fs');
+const nativeDeps = new Set(process.argv.slice(2));
+const pkgPath = `${process.env.TMPDIR_PATH}/shared-metrics-staging/package/package.json`;
+const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
 
-  TGZ_OUTPUT=$(npm pack --silent 2>/dev/null || true)
-  TGZ=$(echo "$TGZ_OUTPUT" | head -n1)
+if (pkg.optionalDependencies) {
+  for (const dep of nativeDeps) {
+    delete pkg.optionalDependencies[dep];
+  }
+}
+fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
+EOF
 
-  if [ -z "$TGZ" ] || [ ! -f "$TGZ" ]; then
-    TGZ=$(ls -1t ${PKG_BASENAME}-*.tgz 2>/dev/null | head -n1 || true)
-  fi
+cd "$TMPDIR/shared-metrics-staging/package"
+npm pack --pack-destination="$TMPDIR" >/dev/null
+mv "$TMPDIR"/instana-shared-metrics-*.tgz "$TMPDIR/shared-metrics.tgz"
 
-  if [ -z "$TGZ" ] || [ ! -f "$TGZ" ]; then
-    echo "ERROR: could not find generated .tgz file for $PKG" >&2
-    exit 1
-  fi
+# 3. Pack collector with native optionalDependencies stripped and monorepo deps pointing to local tarballs
+echo "Staging and packing collector..."
+cd "$REPO_ROOT/packages/collector"
+npm pack --pack-destination="$TMPDIR" >/dev/null
+tar -xzf "$TMPDIR"/instana-collector-*.tgz -C "$TMPDIR" # extracts to $TMPDIR/package
 
-  # Move and normalize name in TMPDIR
-  NORMALIZED_TGZ="$TMPDIR/${PKG_BASENAME}.tgz"
-  mv "$TGZ" "$NORMALIZED_TGZ"
-  echo "Moved $TGZ to $NORMALIZED_TGZ"
-done
+TMPDIR_PATH="$TMPDIR" node - "${NATIVE_DEPS[@]}" <<'EOF'
+const fs = require('fs');
+const nativeDeps = new Set(process.argv.slice(2));
+const pkgPath = `${process.env.TMPDIR_PATH}/package/package.json`;
+const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
 
-COLLECTOR_TGZ="$TMPDIR/collector.tgz"
-if [ ! -f "$COLLECTOR_TGZ" ]; then
-  echo "ERROR: collector tgz not found" >&2
-  exit 1
-fi
+pkg.dependencies = pkg.dependencies || {};
+pkg.dependencies['@instana/core'] = 'file:./core.tgz';
+pkg.dependencies['@instana/shared-metrics'] = 'file:./shared-metrics.tgz';
 
-echo "Extracting collector package..."
+if (pkg.optionalDependencies) {
+  for (const dep of nativeDeps) {
+    delete pkg.optionalDependencies[dep];
+  }
+}
+fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
+EOF
 
-tar -xzf "$COLLECTOR_TGZ" -C "$TMPDIR"
+# Copy local tarballs into package directory for resolution
+cp "$TMPDIR/core.tgz" "$TMPDIR/package/"
+cp "$TMPDIR/shared-metrics.tgz" "$TMPDIR/package/"
 
-echo "Running: 'cd $TMPDIR/package'"
-cd "$TMPDIR/package"
-
+# 4. Install all dependencies (including pure-JS optional dependencies, without native deps)
 echo "Running: 'npm install --omit=dev --ignore-scripts' in $TMPDIR/package"
+cd "$TMPDIR/package"
 npm install --omit=dev --ignore-scripts
 
-CORE_TGZ="$TMPDIR/core.tgz"
-SHARED_TGZ="$TMPDIR/shared-metrics.tgz"
+# Clean up temporary tarballs from the package directory
+rm -f "$TMPDIR/package/core.tgz" "$TMPDIR/package/shared-metrics.tgz"
 
-INSTALL_ARGS=()
-if [ -f "$CORE_TGZ" ]; then
-  INSTALL_ARGS+=("$CORE_TGZ")
-else
-  echo "WARNING: core tgz not found, skipping" >&2
-fi
-if [ -f "$SHARED_TGZ" ]; then
-  INSTALL_ARGS+=("$SHARED_TGZ")
-else
-  echo "WARNING: shared-metrics tgz not found, skipping" >&2
-fi
+# 5. Restore the real versions of the monorepo dependencies in package.json and package-lock.json,
+# the file:./*.tgz references were only needed to install the local builds.
+COLLECTOR_PKG_JSON="$COLLECTOR_PKG_JSON" PKG_DIR="$TMPDIR/package" node <<'EOF'
+const fs = require('fs');
+const original = JSON.parse(fs.readFileSync(process.env.COLLECTOR_PKG_JSON, 'utf8'));
+const files = ['package.json', 'package-lock.json'].map(f => `${process.env.PKG_DIR}/${f}`);
 
-if [ ${#INSTALL_ARGS[@]} -gt 0 ]; then
-  echo "Running: npm install --omit=dev --ignore-scripts ${INSTALL_ARGS[*]}"
-
-  npm install --omit=dev --ignore-scripts "${INSTALL_ARGS[@]}"
-else
-  echo "No additional tgz packages to install"
-fi
-
-# Remove native (C++) optional dependencies, the zip must only contain pure JS dependencies.
-for DEP in "${NATIVE_DEPS[@]}"; do
-  echo "Running: 'npm remove $DEP --ignore-scripts'"
-  npm remove "$DEP" --ignore-scripts >/dev/null 2>&1 || true
-
-  # Transitive dependencies (e.g. optional dependencies of shared-metrics) are not removed by npm remove.
-  if [ -d "node_modules/$DEP" ]; then
-    echo "Removing leftover node_modules/$DEP"
-    rm -rf "node_modules/$DEP"
-  fi
-done
+for (const file of files) {
+  const json = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const target = file.endsWith('package-lock.json') ? json.packages[''] : json;
+  for (const dep of ['@instana/core', '@instana/shared-metrics']) {
+    target.dependencies[dep] = original.dependencies[dep];
+  }
+  fs.writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
+}
+EOF
 
 if command -v node >/dev/null 2>&1; then
   VERSION=$(node -e "console.log(require('./package.json').version)")
@@ -108,7 +112,7 @@ else
   exit 1
 fi
 
-POSTFIX="${2:-${ZIP_POSTFIX:-}}"
+POSTFIX="${1:-${2:-${ZIP_POSTFIX:-}}}"
 if [ -n "$POSTFIX" ]; then
   ZIPNAME="instana-${NAME}-${VERSION}-${POSTFIX}.zip"
 else
@@ -120,6 +124,6 @@ zip -r "$TMPDIR/package/$ZIPNAME" . >/dev/null
 
 echo "Done. Zip is located at: $TMPDIR/package/$ZIPNAME"
 
-open "$TMPDIR"
+open "$TMPDIR" 2>/dev/null || true
 
 exit 0
