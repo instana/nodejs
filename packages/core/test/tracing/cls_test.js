@@ -541,14 +541,35 @@ describe('tracing/cls', () => {
         });
       });
 
-      it('must not sample child spans, they follow the parent', () => {
+      it('must not sample child spans again, they follow the parent and inherit span.sm', () => {
         configureSampling(rateConfig50());
         cls.ns.run(() => {
           const entry = cls.startSpan(entrySpanAttributes(sampledTraceId));
           const child = cls.startSpan({ spanName: 'node.http.server', kind: constants.ENTRY });
           expect(child.t).to.equal(entry.t);
           expect(child.isIgnored).to.be.false;
-          expect(child.sm).to.not.exist;
+          expect(child.sm).to.deep.equal({ s: 1, th: threshold50, p: 4 });
+        });
+      });
+
+      it('must add span.sm to exit and intermediate spans of a sampled trace', () => {
+        configureSampling(rateConfig50());
+        cls.ns.run(() => {
+          const entry = cls.startSpan(entrySpanAttributes(sampledTraceId));
+          const intermediate = cls.startSpan({ spanName: 'sdk', kind: constants.INTERMEDIATE });
+          const exit = cls.startSpan({ spanName: 'node.http.client', kind: constants.EXIT });
+          [entry, intermediate, exit].forEach(span => {
+            expect(span.sm).to.deep.equal({ s: 1, th: threshold50, p: 4 });
+          });
+        });
+      });
+
+      it('must not add span.sm to child spans if the trace has no sampling metadata', () => {
+        configureSampling(undefined);
+        cls.ns.run(() => {
+          cls.startSpan(entrySpanAttributes(sampledTraceId));
+          const exit = cls.startSpan({ spanName: 'node.http.client', kind: constants.EXIT });
+          expect(exit.sm).to.not.exist;
         });
       });
 
@@ -601,6 +622,15 @@ describe('tracing/cls', () => {
           expect(traceContext.renderTraceState()).to.equal(
             `in=${span.t};${span.s};pr:4;ty:1,rojo=00f067aa0ba902b7,ot=th:c`
           );
+        });
+      });
+
+      it('must add span.sm of the entry span to exit spans of a continued trace', () => {
+        cls.ns.run(() => {
+          const { span: entry } = startContinuedSpan('ot=th:c', undefined);
+          const exit = cls.startSpan({ spanName: 'node.http.client', kind: constants.EXIT });
+          expect(exit.sm).to.deep.equal(entry.sm);
+          expect(exit.sm).to.deep.equal({ s: 1, th: '54043195528445952', p: 4 });
         });
       });
 

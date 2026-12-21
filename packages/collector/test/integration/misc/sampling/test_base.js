@@ -16,6 +16,7 @@ const REQUESTS = 200;
 
 // 2^56 * (100 - rate) / 100
 const THRESHOLD_50 = '36028797018963968'; // 0x80000000000000
+const EXPECTED_SM_50 = { s: 1, th: THRESHOLD_50, p: 4 };
 const THRESHOLD_25 = '54043195528445952'; // 0xc0000000000000
 
 const traceId = '0af7651916cd43dd8448eb211c80319c';
@@ -148,6 +149,29 @@ module.exports = function () {
           const spans = await getEntrySpans();
           expect(spans).to.have.lengthOf(sampled);
           spans.forEach(span => expect(span.sm).to.deep.equal({ s: 1, th: THRESHOLD_50, p: 4 }));
+        });
+      });
+
+      describe('all spans of a sampled trace', () => {
+        it('must carry the sampling metadata, also exit spans and the spans of the downstream call', async () => {
+          // Repeat until one trace has been sampled (50%).
+          let traceIdOfSampledTrace;
+          for (let i = 0; i < 40 && !traceIdOfSampledTrace; i++) {
+            // eslint-disable-next-line no-await-in-loop
+            const propagated = await getControls().sendRequest({ method: 'GET', path: '/downstream' });
+            if (propagated['x-instana-l'] === '1') {
+              traceIdOfSampledTrace = propagated['x-instana-t'];
+            }
+          }
+          expect(traceIdOfSampledTrace).to.exist;
+
+          await retry(async () => {
+            const spans = (await agentControls.getSpans()).filter(span => span.t === traceIdOfSampledTrace);
+            // entry span, http exit span, and the entry span of the downstream server
+            expect(spans.map(span => span.k)).to.include.members([constants.ENTRY, constants.EXIT]);
+            expect(spans.length).to.be.at.least(3);
+            spans.forEach(span => expect(span.sm, `${span.n} (kind ${span.k})`).to.deep.equal(EXPECTED_SM_50));
+          });
         });
       });
 

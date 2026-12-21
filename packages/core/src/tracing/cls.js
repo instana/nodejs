@@ -372,6 +372,13 @@ function startSpan(spanAttributes = {}) {
   // Always generate a new span ID for the new span.
   span.s = tracingUtil.generateRandomSpanId();
 
+  // All spans of a sampled trace carry the sampling metadata of the entry span (the backend needs it on every span for
+  // upsampling). The sampling decision is made once per trace, see applySampling. Instrumentations often pass the trace
+  // ID and parent ID explicitly, so we check the trace ID of the active span instead of how the IDs were determined.
+  if (parentSpan && parentSpan.sm && parentSpan.t === span.t) {
+    span.sm = parentSpan.sm;
+  }
+
   if (!w3cTraceContext && parentW3cTraceContext) {
     // If there is no incoming W3C trace context that has been read from HTTP headers, but there is a parent trace
     // context associated with a parent span, we will create an updated copy of that parent W3C trace context. We must
