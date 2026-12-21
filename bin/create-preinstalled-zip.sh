@@ -25,7 +25,7 @@ cd "$REPO_ROOT/packages/core"
 npm pack --pack-destination="$TMPDIR" >/dev/null
 mv "$TMPDIR"/instana-core-*.tgz "$TMPDIR/core.tgz"
 
-# 2. Pack shared-metrics with native optionalDependencies stripped and @instana/core pointing to file:./core.tgz
+# 2. Pack shared-metrics with native optionalDependencies stripped (@instana/core keeps its version range and is satisfied by the local core.tgz)
 echo "Staging and packing shared-metrics..."
 cd "$REPO_ROOT/packages/shared-metrics"
 npm pack --pack-destination="$TMPDIR" >/dev/null
@@ -37,9 +37,6 @@ const fs = require('fs');
 const nativeDeps = new Set(process.argv.slice(2));
 const pkgPath = `${process.env.TMPDIR_PATH}/shared-metrics-staging/package/package.json`;
 const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-
-pkg.dependencies = pkg.dependencies || {};
-pkg.dependencies['@instana/core'] = 'file:./core.tgz';
 
 if (pkg.optionalDependencies) {
   for (const dep of nativeDeps) {
@@ -88,6 +85,23 @@ npm install --omit=dev --ignore-scripts
 
 # Clean up temporary tarballs from the package directory
 rm -f "$TMPDIR/package/core.tgz" "$TMPDIR/package/shared-metrics.tgz"
+
+# 5. Restore the real versions of the monorepo dependencies in package.json and package-lock.json,
+# the file:./*.tgz references were only needed to install the local builds.
+COLLECTOR_PKG_JSON="$COLLECTOR_PKG_JSON" PKG_DIR="$TMPDIR/package" node <<'EOF'
+const fs = require('fs');
+const original = JSON.parse(fs.readFileSync(process.env.COLLECTOR_PKG_JSON, 'utf8'));
+const files = ['package.json', 'package-lock.json'].map(f => `${process.env.PKG_DIR}/${f}`);
+
+for (const file of files) {
+  const json = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const target = file.endsWith('package-lock.json') ? json.packages[''] : json;
+  for (const dep of ['@instana/core', '@instana/shared-metrics']) {
+    target.dependencies[dep] = original.dependencies[dep];
+  }
+  fs.writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
+}
+EOF
 
 if command -v node >/dev/null 2>&1; then
   VERSION=$(node -e "console.log(require('./package.json').version)")
