@@ -41,9 +41,10 @@ function W3cTraceContext() {
   // the sampling precision (pr) from the in key-value pair (in=<traceId>;<spanId>;pr:4;ty:1), optional: the number of
   // hex digits (1 to 14) of the sampling threshold, reported as span.sm.p
   this.instanaPrecision = undefined;
-  // the sampling type (ty) from the in key-value pair, optional: the sampling algorithm. Currently only 1 (random
-  // sampling) is supported, the TVM and the backend will extend this later. The tracer does not decide anything based
-  // on it, it forwards it and reports it as span.sm.s.
+  // the sampling type (ty) from the in key-value pair, optional: the sampling algorithm. OpenTelemetry has no such
+  // type (ot only has th and rv), it is Instana specific. Currently only 1 (random sampling) is supported, the TVM +
+  // backend might extend this later. The tracer does not decide anything based on it as of now,
+  // it forwards it and reports it as span.sm.s.
   this.instanaSamplingType = undefined;
   // the non-Instana key-value pairs that come after the in key-value pair
   this.traceStateTail = undefined;
