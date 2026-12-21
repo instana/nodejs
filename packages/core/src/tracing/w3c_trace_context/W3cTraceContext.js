@@ -38,13 +38,15 @@ function W3cTraceContext() {
   this.instanaTraceId = undefined;
   // the parent ID from the in key-value pair from the tracestate header
   this.instanaParentId = undefined;
-  // the sampling precision (pr) from the in key-value pair (in=<traceId>;<spanId>;pr:4;ty:1), optional: the number of
-  // hex digits (1 to 14) of the sampling threshold, reported as span.sm.p
+  // The sampling precision (pr) from the in key-value pair (in=<traceId>;<spanId>;pr:4;ty:1).
+  // It is the number of hex digits (1 to 14) of the sampling threshold. It is reported as span.sm.p.
+  // Undefined if the in key-value pair has no pr, for example when the trace did not start at an Instana tracer.
   this.instanaPrecision = undefined;
-  // the sampling type (ty) from the in key-value pair, optional: the sampling algorithm. OpenTelemetry has no such
-  // type (ot only has th and rv), it is Instana specific. Currently only 1 (random sampling) is supported, the TVM +
-  // backend might extend this later. The tracer does not decide anything based on it as of now,
-  // it forwards it and reports it as span.sm.s.
+  // The sampling type (ty) from the in key-value pair. It is the sampling algorithm that was used.
+  // Only Instana has a type, OpenTelemetry does not (ot only has th and rv). Currently only 1 (random sampling) exists,
+  // the TVM and the backend might add more later.
+  // The tracer does not decide anything based on it. It forwards it and reports it as span.sm.s.
+  // Undefined if the in key-value pair has no ty, for example when the trace did not start at an Instana tracer.
   this.instanaSamplingType = undefined;
   // the non-Instana key-value pairs that come after the in key-value pair
   this.traceStateTail = undefined;
