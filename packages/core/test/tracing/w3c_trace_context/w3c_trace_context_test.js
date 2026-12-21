@@ -244,6 +244,34 @@ describe('W3cTraceContext API', () => {
       expect(traceContext.instanaPrecision).to.not.exist;
       expect(traceContext.instanaSamplingType).to.not.exist;
     });
+
+    it('should add the ot key-value pair directly behind the in key-value pair', () => {
+      const traceContext = parse(validTraceParent, 'rojo=00f067aa0ba902b7,congo=t61rcWkgMzE');
+      traceContext.updateParent(otherInstana16CharTraceId, otherInstanaSpanId);
+      traceContext.setInstanaSampling(4, 1);
+      traceContext.setOtelThreshold('8000');
+      expect(traceContext.renderTraceState()).to.equal(
+        // prettier-ignore
+        `${constants.w3cInstana}=${otherInstanaNarrowValue};pr:4;ty:1,ot=th:8000,rojo=00f067aa0ba902b7,congo=t61rcWkgMzE`
+      );
+    });
+
+    it('should replace an existing ot key-value pair when setting the threshold', () => {
+      const traceContext = parse(validTraceParent, 'ot=th:c,rojo=00f067aa0ba902b7');
+      traceContext.updateParent(otherInstana16CharTraceId, otherInstanaSpanId);
+      traceContext.setOtelThreshold('8000');
+      expect(traceContext.renderTraceState()).to.equal(
+        `${constants.w3cInstana}=${otherInstanaNarrowValue},ot=th:8000,rojo=00f067aa0ba902b7`
+      );
+    });
+
+    it('should forward an incoming ot key-value pair unchanged when the parent is updated', () => {
+      const traceContext = parse(validTraceParent, 'rojo=00f067aa0ba902b7,ot=th:c;rv:55555555555555');
+      traceContext.updateParent(otherInstana16CharTraceId, otherInstanaSpanId);
+      expect(traceContext.renderTraceState()).to.equal(
+        `${constants.w3cInstana}=${otherInstanaNarrowValue},rojo=00f067aa0ba902b7,ot=th:c;rv:55555555555555`
+      );
+    });
   });
 
   describe('disable sampling', () => {
