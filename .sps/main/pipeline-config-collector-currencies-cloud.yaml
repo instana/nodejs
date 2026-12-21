@@ -218,6 +218,7 @@ tasks:
           GH_TOKEN="$(get_secret gh-public-token)"
           GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          PIPELINE_RUN_URL="$(echo "$PIPELINE_RUN_URL" | sed 's|\(/runs/[0-9a-f-]*\).*|\1|')"
           if [ -n "$GIT_COMMIT" ]; then
             STATUS="success"
             if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
@@ -444,6 +445,7 @@ tasks:
           GH_TOKEN="$(get_secret gh-public-token)"
           GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          PIPELINE_RUN_URL="$(echo "$PIPELINE_RUN_URL" | sed 's|\(/runs/[0-9a-f-]*\).*|\1|')"
           if [ -n "$GIT_COMMIT" ]; then
             STATUS="success"
             if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
@@ -665,6 +667,7 @@ tasks:
           GH_TOKEN="$(get_secret gh-public-token)"
           GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          PIPELINE_RUN_URL="$(echo "$PIPELINE_RUN_URL" | sed 's|\(/runs/[0-9a-f-]*\).*|\1|')"
           if [ -n "$GIT_COMMIT" ]; then
             STATUS="success"
             if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
@@ -886,6 +889,7 @@ tasks:
           GH_TOKEN="$(get_secret gh-public-token)"
           GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          PIPELINE_RUN_URL="$(echo "$PIPELINE_RUN_URL" | sed 's|\(/runs/[0-9a-f-]*\).*|\1|')"
           if [ -n "$GIT_COMMIT" ]; then
             STATUS="success"
             if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
@@ -1107,6 +1111,7 @@ tasks:
           GH_TOKEN="$(get_secret gh-public-token)"
           GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          PIPELINE_RUN_URL="$(echo "$PIPELINE_RUN_URL" | sed 's|\(/runs/[0-9a-f-]*\).*|\1|')"
           if [ -n "$GIT_COMMIT" ]; then
             STATUS="success"
             if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
@@ -1328,6 +1333,7 @@ tasks:
           GH_TOKEN="$(get_secret gh-public-token)"
           GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          PIPELINE_RUN_URL="$(echo "$PIPELINE_RUN_URL" | sed 's|\(/runs/[0-9a-f-]*\).*|\1|')"
           if [ -n "$GIT_COMMIT" ]; then
             STATUS="success"
             if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
@@ -1567,6 +1573,7 @@ tasks:
           GH_TOKEN="$(get_secret gh-public-token)"
           GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          PIPELINE_RUN_URL="$(echo "$PIPELINE_RUN_URL" | sed 's|\(/runs/[0-9a-f-]*\).*|\1|')"
           if [ -n "$GIT_COMMIT" ]; then
             STATUS="success"
             if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
@@ -1789,6 +1796,7 @@ tasks:
           GH_TOKEN="$(get_secret gh-public-token)"
           GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          PIPELINE_RUN_URL="$(echo "$PIPELINE_RUN_URL" | sed 's|\(/runs/[0-9a-f-]*\).*|\1|')"
           if [ -n "$GIT_COMMIT" ]; then
             STATUS="success"
             if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
@@ -2011,6 +2019,7 @@ tasks:
           GH_TOKEN="$(get_secret gh-public-token)"
           GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          PIPELINE_RUN_URL="$(echo "$PIPELINE_RUN_URL" | sed 's|\(/runs/[0-9a-f-]*\).*|\1|')"
           if [ -n "$GIT_COMMIT" ]; then
             STATUS="success"
             if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
@@ -2237,6 +2246,7 @@ tasks:
           GH_TOKEN="$(get_secret gh-public-token)"
           GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          PIPELINE_RUN_URL="$(echo "$PIPELINE_RUN_URL" | sed 's|\(/runs/[0-9a-f-]*\).*|\1|')"
           if [ -n "$GIT_COMMIT" ]; then
             STATUS="success"
             if [ $LAST_EXIT -ne 0 ]; then STATUS="failure"; fi
