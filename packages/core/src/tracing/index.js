@@ -13,6 +13,7 @@ const opentracing = require('./opentracing');
 const spanHandle = require('./spanHandle');
 const tracingHeaders = require('./tracingHeaders');
 const tracingUtil = require('./tracingUtil');
+const samplingUtil = require('./samplingUtil');
 const spanBuffer = require('./spanBuffer');
 const shimmer = require('./shimmer');
 const supportedVersion = require('./supportedVersion');
@@ -203,6 +204,7 @@ exports.init = function init(_config, downstreamConnection, _processIdentityProv
 
   if (tracingEnabled) {
     tracingUtil.init(config);
+    samplingUtil.init(config);
     tracingHeaders.init(config);
     spanBuffer.init(config, downstreamConnection);
     opentracing.init(config, automaticTracingEnabled, processIdentityProvider);
@@ -268,6 +270,7 @@ exports.activate = function activate(_config = config) {
     cls.activate(_config);
     coreUtil.activate(_config);
     tracingUtil.activate(_config);
+    samplingUtil.activate(_config);
     spanBuffer.activate(_config);
     tracingHeaders.activate(_config);
     secrets.activate(_config);

@@ -131,7 +131,7 @@ module.exports = function () {
             if (propagated['x-instana-l'] === '1') {
               sampled++;
               expect(propagated.traceparent).to.match(/^00-[0-9a-f]{32}-[0-9a-f]{16}-03$/);
-              expect(propagated.tracestate).to.match(/^in=[0-9a-f]+;[0-9a-f]{16};pr:4;ty:1,ot=th:8000$/);
+              expect(propagated.tracestate).to.match(/^in=[0-9a-f]+;[0-9a-f]{16};pr:4;ty:1,ot=th:8$/);
             } else {
               notSampled++;
               expect(propagated['x-instana-l']).to.equal('0');

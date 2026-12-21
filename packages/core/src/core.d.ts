@@ -18,6 +18,8 @@ export interface InstanaBaseSpan {
   n?: string;
   /** kind */
   k?: number;
+  /** sampling metadata (type, threshold as decimal string, precision), only set when a sampling rate is in effect */
+  sm?: { s: number; th: string; p: number };
   /** error count */
   ec?: number;
   /** internal property for error count */
