@@ -1,0 +1,104 @@
+/*
+ * (c) Copyright IBM Corp. 2026
+ */
+
+'use strict';
+
+const expect = require('chai').expect;
+
+const { ENTRY, EXIT } = require('../../src/tracing/constants');
+const samplingEvaluator = require('../../src/tracing/samplingEvaluator');
+
+// 2^56 * (100 - rate) / 100, as calculated by the config normalizer
+const threshold50 = '36028797018963968'; // 0x80000000000000
+const threshold10 = '64851834634135142'; // 0xe6666666666666
+
+// rv is the last 14 hex digits of the trace ID. With the 50% threshold 0x80000000000000, rv 0x90000000000000 is
+// sampled and rv 0x10000000000000 is not.
+const sampledTraceId = 'aaaaaaaaaaaaaaaaaa90000000000000';
+const unsampledTraceId = 'aaaaaaaaaaaaaaaaaa10000000000000';
+
+function configWithSampling(sampling) {
+  return { tracing: { sampling } };
+}
+
+function httpEntrySpan(traceId) {
+  return { n: 'node.http.server', k: ENTRY, t: traceId, p: undefined, data: {} };
+}
+
+describe('tracing/samplingEvaluator', () => {
+  afterEach(() => {
+    samplingEvaluator.init({});
+  });
+
+  describe('a trace that starts at this tracer', () => {
+    it('must not decide when sampling is not configured', () => {
+      samplingEvaluator.init(configWithSampling(undefined));
+      expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId))).to.be.null;
+    });
+
+    it('must not decide when the configuration is missing completely', () => {
+      samplingEvaluator.init({});
+      expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId))).to.be.null;
+    });
+
+    it('must not decide for a rate of 100% (threshold 0)', () => {
+      samplingEvaluator.init(configWithSampling({ rate: 100, type: 1, threshold: '0', precision: 4 }));
+      expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId))).to.be.null;
+    });
+
+    it('must sample a trace with rv >= threshold', () => {
+      samplingEvaluator.init(configWithSampling({ rate: 50, type: 1, threshold: threshold50, precision: 4 }));
+      const decision = samplingEvaluator.evaluate(httpEntrySpan(sampledTraceId));
+      expect(decision.sampled).to.be.true;
+      expect(decision.sm).to.deep.equal({ s: 1, th: threshold50, p: 4 });
+      expect(decision.thresholdHex).to.equal('8');
+      expect(decision.precision).to.equal(4);
+      expect(decision.type).to.equal(1);
+    });
+
+    it('must not sample a trace with rv < threshold', () => {
+      samplingEvaluator.init(configWithSampling({ rate: 50, type: 1, threshold: threshold50, precision: 4 }));
+      expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId)).sampled).to.be.false;
+    });
+
+    it('must use the precision from the configuration', () => {
+      samplingEvaluator.init(configWithSampling({ type: 1, threshold: threshold10, precision: 14 }));
+      const decision = samplingEvaluator.evaluate(httpEntrySpan(sampledTraceId));
+      expect(decision.thresholdHex).to.equal('e6666666666666');
+      expect(decision.sm.p).to.equal(14);
+    });
+
+    it('must read the configuration for every decision (agent config arrives after init)', () => {
+      const config = configWithSampling(undefined);
+      samplingEvaluator.init(config);
+      expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId))).to.be.null;
+
+      config.tracing.sampling = { rate: 50, type: 1, threshold: threshold50, precision: 4 };
+      expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId)).sampled).to.be.false;
+
+      config.tracing.sampling = { rate: 100, type: 1, threshold: '0', precision: 4 };
+      expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId))).to.be.null;
+    });
+  });
+
+  describe('spans that take no part in sampling', () => {
+    beforeEach(() => {
+      samplingEvaluator.init(configWithSampling({ rate: 50, type: 1, threshold: threshold50, precision: 4 }));
+    });
+
+    it('must not decide for an HTTP entry span with a parent span', () => {
+      expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId), { s: 'bbbbbbbbbbbbbbbb' })).to.be.null;
+    });
+
+    it('must not decide for an HTTP entry span with a parent ID (continues an upstream trace)', () => {
+      const span = { ...httpEntrySpan(unsampledTraceId), p: 'bbbbbbbbbbbbbbbb' };
+      expect(samplingEvaluator.evaluate(span)).to.be.null;
+    });
+
+    it('must not decide for other spans than HTTP server entry spans', () => {
+      expect(samplingEvaluator.evaluate({ ...httpEntrySpan(unsampledTraceId), n: 'kafka' })).to.be.null;
+      expect(samplingEvaluator.evaluate({ ...httpEntrySpan(unsampledTraceId), k: EXIT })).to.be.null;
+    });
+  });
+});
