@@ -523,7 +523,8 @@ describe('tracing/w3c-trace-context parser', () => {
           ['a valid pr with an invalid ty', 'pr:4;ty:abc'],
           ['a valid pr with an empty ty', 'pr:4;ty:'],
           ['an invalid field among valid ones', 'ty:1;pr:abc;pr:14'],
-          ['a ty without pr', 'ty:1']
+          ['a ty without pr', 'ty:1'],
+          ['a pr without ty', 'pr:4']
         ].forEach(([title, sampling]) => {
           it(`should treat both pr and ty as missing for ${title}`, () => {
             const parsed = parse(validTraceParent, `${ids};${sampling}`);
@@ -540,11 +541,8 @@ describe('tracing/w3c-trace-context parser', () => {
         });
       });
 
-      it('should parse pr without ty and ty with more than two digits', () => {
+      it('should accept a ty with more than one digit', () => {
         const ids = `${constants.w3cInstana}=aaaaaaaaaaaaaaaa;bbbbbbbbbbbbbbbb`;
-        const withPr = parse(validTraceParent, `${ids};pr:4`);
-        expect(withPr.instanaPrecision).to.equal(4);
-        expect(withPr.instanaSamplingType).to.not.exist;
         expect(parse(validTraceParent, `${ids};pr:4;ty:123`).instanaSamplingType).to.equal(123);
       });
 

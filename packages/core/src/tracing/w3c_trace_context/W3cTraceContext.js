@@ -169,15 +169,9 @@ W3cTraceContext.prototype.renderTraceState = function renderTraceState() {
 W3cTraceContext.prototype.renderInstanaTraceStateValue = function renderInstanaTraceStateValue() {
   if (this.instanaTraceId && this.instanaParentId) {
     let value = `${constants.w3cInstanaEquals + this.instanaTraceId};${this.instanaParentId}`;
-    // sampling-metadata = "pr:" precision [";" "ty:" sampling-type]
-    // According to this grammar of the specification pr is required and ty is optional, so we can render pr alone, but
-    // ty only behind pr (the parser never keeps a ty without pr either). We only render values that we know (parsed or
-    // set), we never make up defaults here, and we forward them unchanged.
-    if (this.instanaPrecision != null) {
-      value += `;pr:${this.instanaPrecision}`;
-      if (this.instanaSamplingType != null) {
-        value += `;ty:${this.instanaSamplingType}`;
-      }
+    // pr and ty are rendered as a pair, and only if we know both (parsed or set). We never make up defaults here.
+    if (this.instanaPrecision != null && this.instanaSamplingType != null) {
+      value += `;pr:${this.instanaPrecision};ty:${this.instanaSamplingType}`;
     }
     return value;
   } else {

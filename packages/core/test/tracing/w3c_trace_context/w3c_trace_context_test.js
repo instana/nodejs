@@ -212,9 +212,19 @@ describe('W3cTraceContext API', () => {
       );
     });
 
-    it('should render pr without ty if only the precision is known', () => {
-      const traceContext = parse(validTraceParent, `${constants.w3cInstana}=${instanaNarrowValue};pr:6`);
-      expect(traceContext.renderTraceState()).to.equal(`${constants.w3cInstana}=${instanaNarrowValue};pr:6`);
+    it('should only render pr and ty as a pair', () => {
+      const traceContext = parse(validTraceParent, `${constants.w3cInstana}=${instanaNarrowValue}`);
+      const withoutSampling = `${constants.w3cInstana}=${instanaNarrowValue}`;
+
+      traceContext.instanaPrecision = 6;
+      expect(traceContext.renderTraceState()).to.equal(withoutSampling);
+
+      traceContext.instanaPrecision = null;
+      traceContext.instanaSamplingType = 1;
+      expect(traceContext.renderTraceState()).to.equal(withoutSampling);
+
+      traceContext.instanaPrecision = 6;
+      expect(traceContext.renderTraceState()).to.equal(`${withoutSampling};pr:6;ty:1`);
     });
 
     it('should keep incoming pr and ty when updating the parent', () => {

@@ -132,15 +132,15 @@ function parseInstanaTraceStateKeyValuePair(parsed, instanaKeyValuePair) {
   parsed.instanaTraceId = normalizeId(fields[0], true);
   parsed.instanaParentId = normalizeId(fields[1], false);
 
-  // Optional sampling details (in=<traceId>;<spanId>;pr:4;ty:1).
+  // Optional sampling details (in=<traceId>;<spanId>;pr:4;ty:1), in any order, other fields are ignored. The
+  // specification always uses pr and ty as a pair, so we need both and both need to be valid. Otherwise both count as
+  // missing, like for a trace that comes from OpenTelemetry (no sampling details at all).
   const details = fields.slice(2);
   const pr = details.find(field => field.startsWith('pr:'));
   const ty = details.find(field => field.startsWith('ty:'));
-  if (pr && precisionRegex.test(pr) && (!ty || typeRegex.test(ty))) {
+  if (pr && ty && precisionRegex.test(pr) && typeRegex.test(ty)) {
     parsed.instanaPrecision = parseInt(pr.substring(3), 10);
-    if (ty) {
-      parsed.instanaSamplingType = parseInt(ty.substring(3), 10);
-    }
+    parsed.instanaSamplingType = parseInt(ty.substring(3), 10);
   }
 }
 
