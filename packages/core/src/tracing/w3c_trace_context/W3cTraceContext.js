@@ -12,8 +12,8 @@ const tracingUtil = require('../tracingUtil');
 const VERSION00 = '00';
 const LEFT_PAD_16 = '0000000000000000';
 
-// The ot key-value pair of tracestate carries the OpenTelemetry sampling threshold (th)
-const OTEL_KEY_EQUALS = 'ot=';
+// Prefix of the "ot" member in the tracestate header. The ot member carries the OpenTelemetry sampling threshold (th)
+const OTEL_TRACESTATE_PREFIX = 'ot=';
 // th: 1 to 14 lowercase hex digits (56 bit), trailing zeros might have been stripped by the sender.
 const OTEL_THRESHOLD_REGEX = /^[0-9a-f]{1,14}$/;
 
@@ -205,12 +205,12 @@ W3cTraceContext.prototype.resetTraceState = function resetTraceState() {
 W3cTraceContext.prototype.getOtelThreshold = function getOtelThreshold() {
   /** @type {Array.<string>} */
   const members = (this.traceStateHead || []).concat(this.traceStateTail || []);
-  const otMember = members.find(kv => kv.indexOf(OTEL_KEY_EQUALS) === 0);
+  const otMember = members.find(kv => kv.indexOf(OTEL_TRACESTATE_PREFIX) === 0);
   if (!otMember) {
     return undefined;
   }
   const thField = otMember
-    .substring(OTEL_KEY_EQUALS.length)
+    .substring(OTEL_TRACESTATE_PREFIX.length)
     .split(';')
     .find(field => field.indexOf('th:') === 0);
   const th = thField && thField.substring(3);
@@ -235,11 +235,11 @@ W3cTraceContext.prototype.setInstanaSampling = function setInstanaSampling(preci
  */
 W3cTraceContext.prototype.setOtelThreshold = function setOtelThreshold(thresholdHex) {
   const withoutOt = (/** @type {Array.<string> | null | undefined} */ members) => {
-    const remaining = (members || []).filter(kv => kv.indexOf(OTEL_KEY_EQUALS) !== 0);
+    const remaining = (members || []).filter(kv => kv.indexOf(OTEL_TRACESTATE_PREFIX) !== 0);
     return remaining.length > 0 ? remaining : null;
   };
   this.traceStateHead = withoutOt(this.traceStateHead);
-  this.traceStateTail = [`${OTEL_KEY_EQUALS}th:${thresholdHex}`].concat(withoutOt(this.traceStateTail) || []);
+  this.traceStateTail = [`${OTEL_TRACESTATE_PREFIX}th:${thresholdHex}`].concat(withoutOt(this.traceStateTail) || []);
 };
 
 /**
