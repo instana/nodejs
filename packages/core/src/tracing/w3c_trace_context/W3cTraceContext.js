@@ -230,16 +230,40 @@ W3cTraceContext.prototype.setInstanaSampling = function setInstanaSampling(preci
 };
 
 /**
- * Sets the sampling threshold (th) in the ot key-value pair.
+ * Sets the sampling threshold (th) in the ot key-value pair. Only th is added or updated, all other fields of an
+ * existing ot key-value pair (e.g. rv) and its position in tracestate are left untouched. If there is no ot key-value
+ * pair yet, it is added to the right of the in key-value pair.
  * @param {string} thresholdHex
  */
 W3cTraceContext.prototype.setOtelThreshold = function setOtelThreshold(thresholdHex) {
-  const withoutOt = (/** @type {Array.<string> | null | undefined} */ members) => {
-    const remaining = (members || []).filter(kv => kv.indexOf(OTEL_TRACESTATE_PREFIX) !== 0);
-    return remaining.length > 0 ? remaining : null;
+  const thField = `th:${thresholdHex}`;
+
+  const updateOtMember = (/** @type {string} */ kv) => {
+    if (kv.indexOf(OTEL_TRACESTATE_PREFIX) !== 0) {
+      return kv;
+    }
+    const fields = kv
+      .substring(OTEL_TRACESTATE_PREFIX.length)
+      .split(';')
+      .filter(field => field !== '');
+    const thIndex = fields.findIndex(field => field.indexOf('th:') === 0);
+    if (thIndex >= 0) {
+      fields[thIndex] = thField;
+    } else {
+      fields.push(thField);
+    }
+    return `${OTEL_TRACESTATE_PREFIX}${fields.join(';')}`;
   };
-  this.traceStateHead = withoutOt(this.traceStateHead);
-  this.traceStateTail = [`${OTEL_TRACESTATE_PREFIX}th:${thresholdHex}`].concat(withoutOt(this.traceStateTail) || []);
+
+  const hasOt = (/** @type {Array.<string> | null | undefined} */ members) =>
+    !!members && members.some(kv => kv.indexOf(OTEL_TRACESTATE_PREFIX) === 0);
+
+  if (hasOt(this.traceStateHead) || hasOt(this.traceStateTail)) {
+    this.traceStateHead = this.traceStateHead && this.traceStateHead.map(updateOtMember);
+    this.traceStateTail = this.traceStateTail && this.traceStateTail.map(updateOtMember);
+  } else {
+    this.traceStateTail = [`${OTEL_TRACESTATE_PREFIX}${thField}`].concat(this.traceStateTail || []);
+  }
 };
 
 /**
