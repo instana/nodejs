@@ -194,6 +194,48 @@ describe('W3cTraceContext API', () => {
     }
   });
 
+  describe('sampling details in tracestate', () => {
+    it('should render the in key-value pair without pr and ty by default', () => {
+      const traceContext = parse(validTraceParent, 'rojo=00f067aa0ba902b7');
+      traceContext.updateParent(otherInstana16CharTraceId, otherInstanaSpanId);
+      expect(traceContext.renderTraceState()).to.equal(
+        `${constants.w3cInstana}=${otherInstanaNarrowValue},rojo=00f067aa0ba902b7`
+      );
+    });
+
+    it('should render pr and ty into the in key-value pair', () => {
+      const traceContext = parse(validTraceParent, 'rojo=00f067aa0ba902b7');
+      traceContext.updateParent(otherInstana16CharTraceId, otherInstanaSpanId);
+      traceContext.setInstanaSampling(4, 1);
+      expect(traceContext.renderTraceState()).to.equal(
+        `${constants.w3cInstana}=${otherInstanaNarrowValue};pr:4;ty:1,rojo=00f067aa0ba902b7`
+      );
+    });
+
+    it('should render pr without ty if only the precision is known', () => {
+      const traceContext = parse(validTraceParent, `${constants.w3cInstana}=${instanaNarrowValue};pr:6`);
+      expect(traceContext.renderTraceState()).to.equal(`${constants.w3cInstana}=${instanaNarrowValue};pr:6`);
+    });
+
+    it('should keep incoming pr and ty when updating the parent', () => {
+      const traceContext = parse(
+        validTraceParent,
+        `rojo=00f067aa0ba902b7,${constants.w3cInstana}=${instanaNarrowValue};pr:6;ty:1`
+      );
+      traceContext.updateParent(otherInstana16CharTraceId, otherInstanaSpanId);
+      expect(traceContext.renderTraceState()).to.equal(
+        `${constants.w3cInstana}=${otherInstanaNarrowValue};pr:6;ty:1,rojo=00f067aa0ba902b7`
+      );
+    });
+
+    it('should drop pr and ty when the trace state is reset', () => {
+      const traceContext = parse(validTraceParent, `${constants.w3cInstana}=${instanaNarrowValue};pr:6;ty:1`);
+      traceContext.resetTraceState();
+      expect(traceContext.instanaPrecision).to.not.exist;
+      expect(traceContext.instanaSamplingType).to.not.exist;
+    });
+  });
+
   describe('disable sampling', () => {
     it('should toggle sampling flag to 0 (previously sampled: yes)', () => {
       const traceContext = parse(validTraceParent);
