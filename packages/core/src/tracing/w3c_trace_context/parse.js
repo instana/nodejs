@@ -16,6 +16,8 @@ const versionRegex = /^([0-9a-f]{2})-.*$/;
 const regexVersion00 = /^[0-9a-f]{2}-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
 const regexUnknownVersion = /^[0-9a-f]{2}-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2}).*$/;
 const instanaVendorKeyOffset = constants.w3cInstanaEquals.length;
+const precisionRegex = /^pr:\d{1,2}$/;
+const typeRegex = /^ty:\d+$/;
 
 /**
  * @param {import('../../config').InstanaConfig} config
@@ -129,6 +131,17 @@ function parseInstanaTraceStateKeyValuePair(parsed, instanaKeyValuePair) {
   const fields = instanaKeyValuePair.substring(instanaVendorKeyOffset).split(';');
   parsed.instanaTraceId = normalizeId(fields[0], true);
   parsed.instanaParentId = normalizeId(fields[1], false);
+
+  // Optional sampling details (in=<traceId>;<spanId>;pr:4;ty:1), in any order, other fields are ignored. The
+  // specification always uses pr and ty as a pair, so we need both and both need to be valid. Otherwise both count as
+  // missing, like for a trace that comes from OpenTelemetry (no sampling details at all).
+  const details = fields.slice(2);
+  const pr = details.find(field => field.startsWith('pr:'));
+  const ty = details.find(field => field.startsWith('ty:'));
+  if (pr && ty && precisionRegex.test(pr) && typeRegex.test(ty)) {
+    parsed.instanaPrecision = parseInt(pr.substring(3), 10);
+    parsed.instanaSamplingType = parseInt(ty.substring(3), 10);
+  }
 }
 
 /**

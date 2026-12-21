@@ -38,6 +38,16 @@ function W3cTraceContext() {
   this.instanaTraceId = undefined;
   // the parent ID from the in key-value pair from the tracestate header
   this.instanaParentId = undefined;
+  // The sampling precision (pr) from the in key-value pair (in=<traceId>;<spanId>;pr:4;ty:1).
+  // It is the number of hex digits (1 to 14) of the sampling threshold. It is reported as span.sm.p.
+  // Undefined if the in key-value pair has no pr, for example when the trace did not start at an Instana tracer.
+  this.instanaPrecision = undefined;
+  // The sampling type (ty) from the in key-value pair. It is the sampling algorithm that was used.
+  // Only Instana has a type, OpenTelemetry does not (ot only has th and rv). Currently only 1 (random sampling) exists,
+  // the TVM and the backend might add more later.
+  // The tracer does not decide anything based on it. It forwards it and reports it as span.sm.s.
+  // Undefined if the in key-value pair has no ty, for example when the trace did not start at an Instana tracer.
+  this.instanaSamplingType = undefined;
   // the non-Instana key-value pairs that come after the in key-value pair
   this.traceStateTail = undefined;
 }
@@ -160,7 +170,12 @@ W3cTraceContext.prototype.renderTraceState = function renderTraceState() {
 
 W3cTraceContext.prototype.renderInstanaTraceStateValue = function renderInstanaTraceStateValue() {
   if (this.instanaTraceId && this.instanaParentId) {
-    return `${constants.w3cInstanaEquals + this.instanaTraceId};${this.instanaParentId}`;
+    let value = `${constants.w3cInstanaEquals + this.instanaTraceId};${this.instanaParentId}`;
+    // pr and ty are rendered as a pair, and only if we know both (parsed or set). We never make up defaults here.
+    if (this.instanaPrecision != null && this.instanaSamplingType != null) {
+      value += `;pr:${this.instanaPrecision};ty:${this.instanaSamplingType}`;
+    }
+    return value;
   } else {
     return null;
   }
@@ -171,7 +186,21 @@ W3cTraceContext.prototype.resetTraceState = function resetTraceState() {
   this.traceStateHead = null;
   this.instanaTraceId = null;
   this.instanaParentId = null;
+  this.instanaPrecision = null;
+  this.instanaSamplingType = null;
   this.traceStateTail = null;
+};
+
+/**
+ * Sets the sampling precision (pr) and type (ty) that are rendered into the in key-value pair of tracestate. See the
+ * constructor for what they mean. Call this when this tracer made the sampling decision, or when it continues a trace
+ * that has been sampled upstream and has to pass the details on (the defaults are pr:4;ty:1).
+ * @param {number} precision
+ * @param {number} type
+ */
+W3cTraceContext.prototype.setInstanaSampling = function setInstanaSampling(precision, type) {
+  this.instanaPrecision = precision;
+  this.instanaSamplingType = type;
 };
 
 /**
