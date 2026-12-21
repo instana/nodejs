@@ -595,7 +595,7 @@
     "core": false,
     "versions": [
       {
-        "v": "16.3.0",
+        "v": "16.3.2",
         "esmOnly": true,
         "node": ">=22"
       },
