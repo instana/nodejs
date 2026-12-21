@@ -396,7 +396,6 @@ function startSpan(spanAttributes = {}) {
     });
   }
 
-  // Head-based sampling, after the ignoreEndpoints filter (an ignored span never takes part in sampling).
   const decision = samplingEvaluator.evaluate(span, parentSpan);
   if (decision && !decision.sampled) {
     return dropTrace(span, w3cTraceContext);
@@ -515,7 +514,7 @@ function setIgnoredSpan({ spanName, kind, traceId, parentId, data = {} }) {
 }
 
 /**
- * Same as setIgnoredSpan, but for a span that has been dropped by head-based sampling (see InstanaUnsampledSpan).
+ * A span that has been dropped by head-based sampling.
  * @param {Object} options - The options for the span.
  * @param {string} options.spanName
  * @param {number} options.kind

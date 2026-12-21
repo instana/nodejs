@@ -40,8 +40,7 @@ exports.activate = function activate(_config) {
 
 /**
  * Makes the sampling decision for a span that is about to start. Only an HTTP server entry span that starts a new trace
- * gets a decision, all other spans follow the decision of their trace. Returns null if there is nothing to decide, or
- * if sampling is not active. The caller applies ignoreEndpoints first, an ignored span never gets here.
+ * gets a decision, all other spans follow the decision of their trace.
  *
  * @param {import('../core').InstanaBaseSpan} span
  * @param {import('../core').InstanaBaseSpan} [parentSpan]
