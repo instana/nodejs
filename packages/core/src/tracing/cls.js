@@ -8,6 +8,9 @@
 const leftPad = require('./leftPad');
 const spanBuffer = require('./spanBuffer');
 const tracingUtil = require('./tracingUtil');
+const samplingUtil = require('./samplingUtil');
+const w3c = require('./w3c_trace_context');
+const { HTTP_SERVER_SPAN_NAME } = require('./spanNameMapper');
 const { ENTRY, EXIT, INTERMEDIATE, isExitSpan } = require('./constants');
 const hooked = require('./clsHooked');
 const tracingMetrics = require('./metrics');
@@ -81,6 +84,8 @@ class InstanaSpan {
     this.p = undefined;
     this.n = name;
     this.k = undefined;
+    // sampling metadata, only set when a sampling rate is in effect (see samplingUtil)
+    this.sm = undefined;
     if (processIdentityProvider && typeof processIdentityProvider.getFrom === 'function') {
       this.f = processIdentityProvider.getFrom();
     }
@@ -296,6 +301,23 @@ class InstanaIgnoredSpan extends InstanaSpan {
 }
 
 /**
+ * This class represents a span that has been dropped by head-based sampling. It behaves like an ignored span (it is
+ * never transmitted, but the trace ID stays accessible via `instana.currentSpan()`), with one difference: downstream
+ * suppression is always on, independent of INSTANA_IGNORE_ENDPOINTS_DISABLE_SUPPRESSION. That variable only applies to
+ * ignored endpoints, a sampling decision must always be propagated downstream.
+ */
+class InstanaUnsampledSpan extends InstanaIgnoredSpan {
+  /**
+   * @param {string} name
+   * @param {object} data
+   */
+  constructor(name, data) {
+    super(name, data);
+    this.shouldSuppressDownstream = true;
+  }
+}
+
+/**
  * Start a new span and set it as the current span.
  * @param {Object} spanAttributes
  * @param {string} [spanAttributes.spanName]
@@ -350,6 +372,13 @@ function startSpan(spanAttributes = {}) {
   // Always generate a new span ID for the new span.
   span.s = tracingUtil.generateRandomSpanId();
 
+  // All spans of a sampled trace carry the sampling metadata of the entry span (the backend needs it on every span for
+  // upsampling). The sampling decision is made once per trace, see applySampling. Instrumentations often pass the trace
+  // ID and parent ID explicitly, so we check the trace ID of the active span instead of how the IDs were determined.
+  if (parentSpan && parentSpan.sm && parentSpan.t === span.t) {
+    span.sm = parentSpan.sm;
+  }
+
   if (!w3cTraceContext && parentW3cTraceContext) {
     // If there is no incoming W3C trace context that has been read from HTTP headers, but there is a parent trace
     // context associated with a parent span, we will create an updated copy of that parent W3C trace context. We must
@@ -376,6 +405,13 @@ function startSpan(spanAttributes = {}) {
     });
   }
 
+  if (span.k === ENTRY && span.n === HTTP_SERVER_SPAN_NAME && !parentSpan) {
+    const unsampledSpan = applySampling(span, w3cTraceContext);
+    if (unsampledSpan) {
+      return unsampledSpan;
+    }
+  }
+
   if (span.k === ENTRY) {
     // Make the entry span available independently (even if getCurrentSpan would return an intermediate or an exit at
     // any given moment). This is used by the instrumentations of web frameworks like Express.js to add path templates
@@ -394,6 +430,70 @@ function startSpan(spanAttributes = {}) {
   // this span is transmitted.
   span.addCleanup(ns.set(currentSpanKey, span));
   return span;
+}
+
+/**
+ * Sampling for HTTP entry spans (used by both the HTTP/1 and HTTP/2 server instrumentations). Other protocols are not
+ * sampled yet.
+ *
+ * - A trace that starts here (no parent): head-based decision, see samplingUtil.decideForNewTrace. If the trace is
+ *   sampled, span.sm is set and the W3C trace context gets the sampling details (pr/ty in the in key-value pair and the
+ *   ot key-value pair). If it is not sampled, no span is transmitted and the decision is propagated downstream.
+ * - A trace that continues an upstream trace: the upstream decision is respected and never made again (an upstream that
+ *   has not sampled the trace never gets here, because tracing is suppressed). The incoming ot key-value pair is
+ *   forwarded unchanged and span.sm is derived from it.
+ *
+ * @param {InstanaSpan} span
+ * @param {import('./w3c_trace_context/W3cTraceContext')} [w3cTraceContext]
+ * @returns {InstanaSpan | undefined} an unsampled span if the trace has been dropped
+ */
+function applySampling(span, w3cTraceContext) {
+  if (!span.p) {
+    const decision = samplingUtil.decideForNewTrace(span.t);
+    if (!decision) {
+      return undefined;
+    }
+
+    if (!decision.sampled) {
+      // setUnsampledSpan sets the tracing level to 0 (X-INSTANA-L: 0 downstream).
+      // Only keep the foreign tracestate entries. There is no Instana span the in key-value pair could point to and
+      // downstream services will not create spans, so neither in nor ot are written.
+      const unsampledW3cTraceContext = w3c.createEmptyUnsampled(span.t, tracingUtil.generateRandomSpanId());
+      if (w3cTraceContext) {
+        unsampledW3cTraceContext.traceStateHead = w3cTraceContext.traceStateHead;
+        unsampledW3cTraceContext.traceStateTail = w3cTraceContext.traceStateTail;
+      }
+      const unsampledSpan = setUnsampledSpan({
+        spanName: span.n,
+        kind: span.k,
+        traceId: span.t,
+        parentId: span.p,
+        data: span.data
+      });
+      unsampledSpan.addCleanup(ns.set(w3cTraceContextKey, unsampledW3cTraceContext));
+      return unsampledSpan;
+    }
+
+    span.sm = decision.sm;
+    if (w3cTraceContext) {
+      w3cTraceContext.setInstanaSampling(decision.precision, decision.type);
+      w3cTraceContext.setOtelThreshold(decision.thresholdHex);
+    }
+    return undefined;
+  }
+
+  if (w3cTraceContext) {
+    const upstream = samplingUtil.fromUpstreamThreshold(
+      w3cTraceContext.getOtelThreshold(),
+      w3cTraceContext.instanaPrecision,
+      w3cTraceContext.instanaSamplingType
+    );
+    if (upstream) {
+      span.sm = upstream.sm;
+      w3cTraceContext.setInstanaSampling(upstream.precision, upstream.type);
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -451,12 +551,36 @@ function putPseudoSpan(spanName, kind, traceId, spanId) {
  * @param {Object} options.data
  */
 function setIgnoredSpan({ spanName, kind, traceId, parentId, data = {} }) {
+  return putNonTransmittedSpan(new InstanaIgnoredSpan(spanName, data), kind, traceId, parentId);
+}
+
+/**
+ * Same as setIgnoredSpan, but for a span that has been dropped by head-based sampling (see InstanaUnsampledSpan).
+ * @param {Object} options - The options for the span.
+ * @param {string} options.spanName
+ * @param {number} options.kind
+ * @param {string} options.traceId
+ * @param {string} options.parentId
+ * @param {Object} options.data
+ */
+function setUnsampledSpan({ spanName, kind, traceId, parentId, data = {} }) {
+  return putNonTransmittedSpan(new InstanaUnsampledSpan(spanName, data), kind, traceId, parentId);
+}
+
+/**
+ * Shared implementation of setIgnoredSpan and setUnsampledSpan.
+ * @param {InstanaIgnoredSpan} span
+ * @param {number} kind
+ * @param {string} traceId
+ * @param {string} parentId
+ * @returns {InstanaIgnoredSpan}
+ */
+function putNonTransmittedSpan(span, kind, traceId, parentId) {
   if (!kind || (kind !== ENTRY && kind !== EXIT && kind !== INTERMEDIATE)) {
-    logger.warn(`Invalid ignored span (${spanName}) without kind/with invalid kind: ${kind}, assuming EXIT.`);
+    logger.warn(`Invalid ignored span (${span.n}) without kind/with invalid kind: ${kind}, assuming EXIT.`);
     kind = EXIT;
   }
 
-  const span = new InstanaIgnoredSpan(spanName, data);
   span.k = kind;
   span.t = traceId;
   span.p = parentId;
