@@ -12,6 +12,11 @@ const tracingUtil = require('../tracingUtil');
 const VERSION00 = '00';
 const LEFT_PAD_16 = '0000000000000000';
 
+// The tracestate key of the universal OpenTelemetry sampling parameters, and the allowed format of its threshold (th):
+// 1 to 14 lowercase hex digits (56 bit).
+const OTEL_KEY_EQUALS = 'ot=';
+const OTEL_THRESHOLD_REGEX = /^[0-9a-f]{1,14}$/;
+
 // See https://www.w3.org/TR/trace-context-2/#trace-flags for details on the bitmasks.
 const SAMPLED_BITMASK = 0b1;
 const RANDOM_TRACE_ID_BITMASK = 0b10;
@@ -38,6 +43,10 @@ function W3cTraceContext() {
   this.instanaTraceId = undefined;
   // the parent ID from the in key-value pair from the tracestate header
   this.instanaParentId = undefined;
+  // the sampling precision (pr) from the in key-value pair, if present
+  this.instanaPrecision = undefined;
+  // the sampling type (ty) from the in key-value pair, if present
+  this.instanaSamplingType = undefined;
   // the non-Instana key-value pairs that come after the in key-value pair
   this.traceStateTail = undefined;
 }
@@ -160,7 +169,15 @@ W3cTraceContext.prototype.renderTraceState = function renderTraceState() {
 
 W3cTraceContext.prototype.renderInstanaTraceStateValue = function renderInstanaTraceStateValue() {
   if (this.instanaTraceId && this.instanaParentId) {
-    return `${constants.w3cInstanaEquals + this.instanaTraceId};${this.instanaParentId}`;
+    let value = `${constants.w3cInstanaEquals + this.instanaTraceId};${this.instanaParentId}`;
+    // sampling-metadata = "pr:" precision [";" "ty:" sampling-type], ty is optional but only valid together with pr
+    if (this.instanaPrecision != null) {
+      value += `;pr:${this.instanaPrecision}`;
+      if (this.instanaSamplingType != null) {
+        value += `;ty:${this.instanaSamplingType}`;
+      }
+    }
+    return value;
   } else {
     return null;
   }
@@ -171,7 +188,56 @@ W3cTraceContext.prototype.resetTraceState = function resetTraceState() {
   this.traceStateHead = null;
   this.instanaTraceId = null;
   this.instanaParentId = null;
+  this.instanaPrecision = undefined;
+  this.instanaSamplingType = undefined;
   this.traceStateTail = null;
+};
+
+/**
+ * Returns the sampling threshold (th) of the ot key-value pair in tracestate (e.g. `ot=th:8000;rv:abc`) as received,
+ * that is, as a hex string with 1 to 14 digits (trailing zeros might have been stripped by the sender).
+ * @returns {string | undefined}
+ */
+W3cTraceContext.prototype.getOtelThreshold = function getOtelThreshold() {
+  /** @type {Array.<string>} */
+  const members = (this.traceStateHead || []).concat(this.traceStateTail || []);
+  const otMember = members.find(kv => kv.indexOf(OTEL_KEY_EQUALS) === 0);
+  if (!otMember) {
+    return undefined;
+  }
+  const thField = otMember
+    .substring(OTEL_KEY_EQUALS.length)
+    .split(';')
+    .find(field => field.indexOf('th:') === 0);
+  const th = thField && thField.substring(3);
+  return th && OTEL_THRESHOLD_REGEX.test(th) ? th : undefined;
+};
+
+/**
+ * Sets the sampling precision (pr) and type (ty) that are rendered into the in key-value pair of tracestate.
+ * @param {number} precision
+ * @param {number} type
+ */
+W3cTraceContext.prototype.setInstanaSampling = function setInstanaSampling(precision, type) {
+  this.instanaPrecision = precision;
+  this.instanaSamplingType = type;
+};
+
+/**
+ * Sets the sampling threshold in the ot key-value pair of tracestate. An existing ot key-value pair is replaced, the
+ * new one is placed at the start of the foreign key-value pairs, that is directly behind the in key-value pair (call
+ * this after updateParent, which moves all foreign key-value pairs behind the in key-value pair).
+ * Only use this when this tracer made the sampling decision (new trace), an incoming ot key-value pair must be
+ * forwarded unchanged.
+ * @param {string} thresholdHex
+ */
+W3cTraceContext.prototype.setOtelThreshold = function setOtelThreshold(thresholdHex) {
+  const withoutOt = (/** @type {Array.<string> | null | undefined} */ members) => {
+    const remaining = (members || []).filter(kv => kv.indexOf(OTEL_KEY_EQUALS) !== 0);
+    return remaining.length > 0 ? remaining : null;
+  };
+  this.traceStateHead = withoutOt(this.traceStateHead);
+  this.traceStateTail = [`${OTEL_KEY_EQUALS}th:${thresholdHex}`].concat(withoutOt(this.traceStateTail) || []);
 };
 
 /**

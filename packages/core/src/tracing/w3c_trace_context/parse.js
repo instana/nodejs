@@ -16,6 +16,8 @@ const versionRegex = /^([0-9a-f]{2})-.*$/;
 const regexVersion00 = /^[0-9a-f]{2}-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
 const regexUnknownVersion = /^[0-9a-f]{2}-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2}).*$/;
 const instanaVendorKeyOffset = constants.w3cInstanaEquals.length;
+// pr: 1 to 2 digits (1-14), ty: any number of digits, see the instana-list-member grammar in the tracing specification
+const samplingFieldRegex = /^(pr:\d{1,2}|ty:\d+)$/;
 
 /**
  * @param {import('../../config').InstanaConfig} config
@@ -129,6 +131,19 @@ function parseInstanaTraceStateKeyValuePair(parsed, instanaKeyValuePair) {
   const fields = instanaKeyValuePair.substring(instanaVendorKeyOffset).split(';');
   parsed.instanaTraceId = normalizeId(fields[0], true);
   parsed.instanaParentId = normalizeId(fields[1], false);
+
+  // Optional sampling metadata, for example in=<traceId>;<spanId>;pr:4;ty:1
+  fields.slice(2).forEach(field => {
+    if (!samplingFieldRegex.test(field)) {
+      return;
+    }
+    const value = parseInt(field.substring(3), 10);
+    if (field.indexOf('pr:') === 0) {
+      parsed.instanaPrecision = value;
+    } else {
+      parsed.instanaSamplingType = value;
+    }
+  });
 }
 
 /**
