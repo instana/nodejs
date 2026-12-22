@@ -204,6 +204,7 @@
     "fast-xml-parser": "5.12.1",
     "follow-redirects": "1.16.2",
     "handlebars": "4.7.10",
+    "http-cache-semantics": "4.3.0",
     "immutable": "5.1.8",
     "ip-address": "10.7.4",
     "js-yaml": "4.3.2",

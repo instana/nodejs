@@ -52,7 +52,7 @@
     "core": false,
     "versions": [
       {
-        "v": "2.17.0"
+        "v": "2.17.1"
       }
     ],
     "group": "protocols"
@@ -80,7 +80,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1188.0"
+        "v": "3.1192.0"
       }
     ],
     "group": "cloud"
@@ -97,7 +97,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1188.0"
+        "v": "3.1192.0"
       }
     ],
     "group": "cloud"
@@ -114,7 +114,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1188.0"
+        "v": "3.1192.0"
       }
     ]
   },
@@ -130,7 +130,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1188.0"
+        "v": "3.1192.0"
       }
     ],
     "group": "cloud"
@@ -147,7 +147,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1188.0"
+        "v": "3.1192.0"
       }
     ],
     "group": "cloud"
@@ -164,7 +164,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1188.0"
+        "v": "3.1192.0"
       }
     ],
     "group": "cloud"
@@ -181,7 +181,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1188.0"
+        "v": "3.1192.0"
       }
     ],
     "group": "cloud"
@@ -198,7 +198,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1188.0"
+        "v": "3.1192.0"
       }
     ]
   },
@@ -214,7 +214,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.1188.0"
+        "v": "3.1192.0"
       }
     ]
   },
@@ -230,7 +230,7 @@
     "core": false,
     "versions": [
       {
-        "v": "9.6.0",
+        "v": "9.6.1",
         "node": ">=20"
       },
       {
@@ -254,7 +254,7 @@
     "core": false,
     "versions": [
       {
-        "v": "6.5.0",
+        "v": "6.5.2",
         "node": ">=22",
         "overrides": {
           "@grpc/grpc-js": "^1.14.5"
@@ -388,7 +388,7 @@
     "group": "messaging",
     "versions": [
       {
-        "v": "2.4.3"
+        "v": "2.4.4"
       },
       {
         "v": "0.10.9"
@@ -464,7 +464,7 @@
     "core": false,
     "versions": [
       {
-        "v": "4.8.0",
+        "v": "4.8.1",
         "node": "24"
       }
     ],
@@ -572,7 +572,7 @@
     "core": false,
     "versions": [
       {
-        "v": "5.12.8"
+        "v": "5.12.10"
       },
       {
         "v": "4.29.1"
@@ -595,7 +595,7 @@
     "core": false,
     "versions": [
       {
-        "v": "16.3.0",
+        "v": "16.3.2",
         "esmOnly": true,
         "node": ">=22"
       },
@@ -683,7 +683,7 @@
     "core": false,
     "versions": [
       {
-        "v": "6.1.1",
+        "v": "6.2.0",
         "node": ">=20"
       },
       {
@@ -780,7 +780,7 @@
     "core": false,
     "versions": [
       {
-        "v": "15.7.1",
+        "v": "15.7.2",
         "node": ">=20"
       },
       {
@@ -835,7 +835,7 @@
     "core": false,
     "versions": [
       {
-        "v": "7.10.0"
+        "v": "7.10.1"
       },
       {
         "v": "6.22.0"
@@ -861,7 +861,7 @@
     "core": false,
     "versions": [
       {
-        "v": "9.13.3",
+        "v": "9.13.6",
         "node": ">=20.19"
       },
       {
@@ -885,7 +885,7 @@
     "core": false,
     "versions": [
       {
-        "v": "12.8.4",
+        "v": "12.8.5",
         "overrides": {
           "@azure/msal-node": "7.1.0",
           "tedious": "19.2.2"
@@ -931,7 +931,7 @@
     "core": false,
     "versions": [
       {
-        "v": "3.26.4"
+        "v": "3.27.0"
       }
     ],
     "group": "databases"
@@ -1207,7 +1207,7 @@
     "core": false,
     "versions": [
       {
-        "v": "20.4.4",
+        "v": "20.6.0",
         "node": ">=22",
         "overrides": {
           "@azure/msal-node": "7.1.0"
@@ -1268,7 +1268,7 @@
     "core": false,
     "versions": [
       {
-        "v": "4.1.0",
+        "v": "4.1.1",
         "overrides": {
           "adm-zip": "^0.6.1"
         }
@@ -1311,7 +1311,8 @@
         "overrides": {
           "cross-spawn": "^7.1.2",
           "deepmerge-ts": "^8.0.0",
-          "effect": "3.22.1"
+          "effect": "3.22.1",
+          "mysql2": "3.25.0"
         }
       },
       {
@@ -1515,7 +1516,7 @@
     "group": "messaging",
     "versions": [
       {
-        "v": "2.21.0",
+        "v": "2.22.0",
         "esmOnly": true,
         "node": ">=22"
       }
