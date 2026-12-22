@@ -12,6 +12,11 @@ const tracingUtil = require('../tracingUtil');
 const VERSION00 = '00';
 const LEFT_PAD_16 = '0000000000000000';
 
+// Prefix of the "ot" member in the tracestate header. The ot member carries the OpenTelemetry sampling threshold (th)
+const OTEL_TRACESTATE_PREFIX = 'ot=';
+// th: 1 to 14 lowercase hex digits (56 bit), trailing zeros might have been stripped by the sender.
+const OTEL_THRESHOLD_REGEX = /^[0-9a-f]{1,14}$/;
+
 // See https://www.w3.org/TR/trace-context-2/#trace-flags for details on the bitmasks.
 const SAMPLED_BITMASK = 0b1;
 const RANDOM_TRACE_ID_BITMASK = 0b10;
@@ -192,6 +197,27 @@ W3cTraceContext.prototype.resetTraceState = function resetTraceState() {
 };
 
 /**
+ * Returns the sampling threshold (th) of the ot key-value pair (e.g. `ot=th:8;rv:abc`) as received, as a hex string.
+ * The ot key-value pair can be in front of or behind the in key-value pair.
+ * Returns undefined if there is no `ot` key-value pair, no `th` in it, or if `th` is malformed.
+ * @returns {string | undefined}
+ */
+W3cTraceContext.prototype.getOtelThreshold = function getOtelThreshold() {
+  /** @type {Array.<string>} */
+  const members = (this.traceStateHead || []).concat(this.traceStateTail || []);
+  const otMember = members.find(kv => kv.indexOf(OTEL_TRACESTATE_PREFIX) === 0);
+  if (!otMember) {
+    return undefined;
+  }
+  const thField = otMember
+    .substring(OTEL_TRACESTATE_PREFIX.length)
+    .split(';')
+    .find(field => field.indexOf('th:') === 0);
+  const th = thField && thField.substring(3);
+  return th && OTEL_THRESHOLD_REGEX.test(th) ? th : undefined;
+};
+
+/**
  * Sets the sampling precision (pr) and type (ty) that are rendered into the in key-value pair of tracestate. See the
  * constructor for what they mean. Call this when this tracer made the sampling decision, or when it continues a trace
  * that has been sampled upstream and has to pass the details on (the defaults are pr:4;ty:1).
@@ -201,6 +227,43 @@ W3cTraceContext.prototype.resetTraceState = function resetTraceState() {
 W3cTraceContext.prototype.setInstanaSampling = function setInstanaSampling(precision, type) {
   this.instanaPrecision = precision;
   this.instanaSamplingType = type;
+};
+
+/**
+ * Sets the sampling threshold (th) in the ot key-value pair. Only th is added or updated, all other fields of an
+ * existing ot key-value pair (e.g. rv) and its position in tracestate are left untouched. If there is no ot key-value
+ * pair yet, it is added to the right of the in key-value pair.
+ * @param {string} thresholdHex
+ */
+W3cTraceContext.prototype.setOtelThreshold = function setOtelThreshold(thresholdHex) {
+  const thField = `th:${thresholdHex}`;
+
+  const updateOtMember = (/** @type {string} */ kv) => {
+    if (kv.indexOf(OTEL_TRACESTATE_PREFIX) !== 0) {
+      return kv;
+    }
+    const fields = kv
+      .substring(OTEL_TRACESTATE_PREFIX.length)
+      .split(';')
+      .filter(field => field !== '');
+    const thIndex = fields.findIndex(field => field.indexOf('th:') === 0);
+    if (thIndex >= 0) {
+      fields[thIndex] = thField;
+    } else {
+      fields.push(thField);
+    }
+    return `${OTEL_TRACESTATE_PREFIX}${fields.join(';')}`;
+  };
+
+  const hasOt = (/** @type {Array.<string> | null | undefined} */ members) =>
+    !!members && members.some(kv => kv.indexOf(OTEL_TRACESTATE_PREFIX) === 0);
+
+  if (hasOt(this.traceStateHead) || hasOt(this.traceStateTail)) {
+    this.traceStateHead = this.traceStateHead && this.traceStateHead.map(updateOtMember);
+    this.traceStateTail = this.traceStateTail && this.traceStateTail.map(updateOtMember);
+  } else {
+    this.traceStateTail = [`${OTEL_TRACESTATE_PREFIX}${thField}`].concat(this.traceStateTail || []);
+  }
 };
 
 /**

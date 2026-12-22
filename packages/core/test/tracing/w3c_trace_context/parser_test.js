@@ -552,6 +552,27 @@ describe('tracing/w3c-trace-context parser', () => {
         expect(parsed.instanaSamplingType).to.not.exist;
       });
     });
+
+    describe('with an ot key-value pair', () => {
+      it('should find the threshold in the head, in the tail and when other fields are present', () => {
+        const instana = `${constants.w3cInstana}=${instanaNarrowValue}`;
+        expect(parse(validTraceParent, `ot=th:8000,${instana}`).getOtelThreshold()).to.equal('8000');
+        expect(parse(validTraceParent, `${instana},ot=th:c`).getOtelThreshold()).to.equal('c');
+        expect(parse(validTraceParent, 'foo=bar,ot=rv:55555555555555;th:e666').getOtelThreshold()).to.equal('e666');
+      });
+
+      it('should have no threshold without an ot key-value pair or with a malformed threshold', () => {
+        expect(parse(validTraceParent, 'foo=bar').getOtelThreshold()).to.not.exist;
+        expect(parse(validTraceParent, 'ot=rv:55555555555555').getOtelThreshold()).to.not.exist;
+        expect(parse(validTraceParent, 'ot=th:').getOtelThreshold()).to.not.exist;
+        expect(parse(validTraceParent, 'ot=th:xyz').getOtelThreshold()).to.not.exist;
+        expect(parse(validTraceParent, 'ot=th:123456789abcdef').getOtelThreshold()).to.not.exist;
+      });
+
+      it('should not mistake a foreign key that merely ends with ot for the ot key', () => {
+        expect(parse(validTraceParent, 'robot=th:8000').getOtelThreshold()).to.not.exist;
+      });
+    });
   });
 });
 
