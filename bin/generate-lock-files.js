@@ -62,10 +62,13 @@ function findTestDirectories(baseDir, name) {
             const inner = path.join(full, parts[1]);
             if (fs.existsSync(inner) && fs.statSync(inner).isDirectory()) {
               results.push(inner);
+              return;
             }
           }
         } else if (entry.name === name) {
+          // Do not descend into a matched directory (e.g. prisma/prisma holds only schema files)
           results.push(full);
+          return;
         }
         search(full);
       });
