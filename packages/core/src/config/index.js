@@ -1684,11 +1684,13 @@ function normalizeTracingSampling({ userConfig = {}, finalConfig = {} } = {}) {
   }
 
   const normalized = normalizers.sampling.normalize(userSampling);
+
+  // need to overrite this because final config can have raw values assigned before normalization
+  finalConfig.tracing.sampling = normalized;
+
   if (!normalized) {
     return;
   }
-
-  finalConfig.tracing.sampling = normalized;
 
   if (normalized.rate !== undefined) {
     configStore.set('config.tracing.sampling.rate', { source: CONFIG_SOURCES.INCODE });
