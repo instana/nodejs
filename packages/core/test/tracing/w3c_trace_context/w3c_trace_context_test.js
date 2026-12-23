@@ -194,6 +194,108 @@ describe('W3cTraceContext API', () => {
     }
   });
 
+  describe('sampling details in tracestate', () => {
+    it('should render the in key-value pair without pr and ty by default', () => {
+      const traceContext = parse(validTraceParent, 'rojo=00f067aa0ba902b7');
+      traceContext.updateParent(otherInstana16CharTraceId, otherInstanaSpanId);
+      expect(traceContext.renderTraceState()).to.equal(
+        `${constants.w3cInstana}=${otherInstanaNarrowValue},rojo=00f067aa0ba902b7`
+      );
+    });
+
+    it('should render pr and ty into the in key-value pair', () => {
+      const traceContext = parse(validTraceParent, 'rojo=00f067aa0ba902b7');
+      traceContext.updateParent(otherInstana16CharTraceId, otherInstanaSpanId);
+      traceContext.setInstanaSampling(4, 1);
+      expect(traceContext.renderTraceState()).to.equal(
+        `${constants.w3cInstana}=${otherInstanaNarrowValue};pr:4;ty:1,rojo=00f067aa0ba902b7`
+      );
+    });
+
+    it('should only render pr and ty as a pair', () => {
+      const traceContext = parse(validTraceParent, `${constants.w3cInstana}=${instanaNarrowValue}`);
+      const withoutSampling = `${constants.w3cInstana}=${instanaNarrowValue}`;
+
+      traceContext.instanaPrecision = 6;
+      expect(traceContext.renderTraceState()).to.equal(withoutSampling);
+
+      traceContext.instanaPrecision = null;
+      traceContext.instanaSamplingType = 1;
+      expect(traceContext.renderTraceState()).to.equal(withoutSampling);
+
+      traceContext.instanaPrecision = 6;
+      expect(traceContext.renderTraceState()).to.equal(`${withoutSampling};pr:6;ty:1`);
+    });
+
+    it('should keep incoming pr and ty when updating the parent', () => {
+      const traceContext = parse(
+        validTraceParent,
+        `rojo=00f067aa0ba902b7,${constants.w3cInstana}=${instanaNarrowValue};pr:6;ty:1`
+      );
+      traceContext.updateParent(otherInstana16CharTraceId, otherInstanaSpanId);
+      expect(traceContext.renderTraceState()).to.equal(
+        `${constants.w3cInstana}=${otherInstanaNarrowValue};pr:6;ty:1,rojo=00f067aa0ba902b7`
+      );
+    });
+
+    it('should drop pr and ty when the trace state is reset', () => {
+      const traceContext = parse(validTraceParent, `${constants.w3cInstana}=${instanaNarrowValue};pr:6;ty:1`);
+      traceContext.resetTraceState();
+      expect(traceContext.instanaPrecision).to.not.exist;
+      expect(traceContext.instanaSamplingType).to.not.exist;
+    });
+
+    it('should add the ot key-value pair directly behind the in key-value pair', () => {
+      const traceContext = parse(validTraceParent, 'rojo=00f067aa0ba902b7,congo=t61rcWkgMzE');
+      traceContext.updateParent(otherInstana16CharTraceId, otherInstanaSpanId);
+      traceContext.setInstanaSampling(4, 1);
+      traceContext.setOtelThreshold('8000');
+      expect(traceContext.renderTraceState()).to.equal(
+        // prettier-ignore
+        `${constants.w3cInstana}=${otherInstanaNarrowValue};pr:4;ty:1,ot=th:8000,rojo=00f067aa0ba902b7,congo=t61rcWkgMzE`
+      );
+    });
+
+    it('should replace an existing ot key-value pair when setting the threshold', () => {
+      const traceContext = parse(validTraceParent, 'ot=th:c,rojo=00f067aa0ba902b7');
+      traceContext.updateParent(otherInstana16CharTraceId, otherInstanaSpanId);
+      traceContext.setOtelThreshold('8000');
+      expect(traceContext.renderTraceState()).to.equal(
+        `${constants.w3cInstana}=${otherInstanaNarrowValue},ot=th:8000,rojo=00f067aa0ba902b7`
+      );
+    });
+
+    it('should only update th and keep other ot fields and the position of the ot key-value pair', () => {
+      const traceContext = parse(
+        validTraceParent,
+        'rojo=00f067aa0ba902b7,ot=rv:55555555555555;th:c;p:1,congo=t61rcWkgMzE'
+      );
+      traceContext.updateParent(otherInstana16CharTraceId, otherInstanaSpanId);
+      traceContext.setOtelThreshold('8000');
+      expect(traceContext.renderTraceState()).to.equal(
+        // prettier-ignore
+        `${constants.w3cInstana}=${otherInstanaNarrowValue},rojo=00f067aa0ba902b7,ot=rv:55555555555555;th:8000;p:1,congo=t61rcWkgMzE`
+      );
+    });
+
+    it('should add th to an existing ot key-value pair without th and keep its other fields', () => {
+      const traceContext = parse(validTraceParent, 'ot=rv:55555555555555,rojo=00f067aa0ba902b7');
+      traceContext.updateParent(otherInstana16CharTraceId, otherInstanaSpanId);
+      traceContext.setOtelThreshold('8000');
+      expect(traceContext.renderTraceState()).to.equal(
+        `${constants.w3cInstana}=${otherInstanaNarrowValue},ot=rv:55555555555555;th:8000,rojo=00f067aa0ba902b7`
+      );
+    });
+
+    it('should forward an incoming ot key-value pair unchanged when the parent is updated', () => {
+      const traceContext = parse(validTraceParent, 'rojo=00f067aa0ba902b7,ot=th:c;rv:55555555555555');
+      traceContext.updateParent(otherInstana16CharTraceId, otherInstanaSpanId);
+      expect(traceContext.renderTraceState()).to.equal(
+        `${constants.w3cInstana}=${otherInstanaNarrowValue},rojo=00f067aa0ba902b7,ot=th:c;rv:55555555555555`
+      );
+    });
+  });
+
   describe('disable sampling', () => {
     it('should toggle sampling flag to 0 (previously sampled: yes)', () => {
       const traceContext = parse(validTraceParent);
