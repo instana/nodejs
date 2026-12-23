@@ -27,7 +27,7 @@
     "core": false,
     "versions": [
       {
-        "v": "5.5.4",
+        "v": "6.0.1",
         "overrides": {
           "body-parser": "2.4.0",
           "@graphql-tools/utils": "12.0.2",
