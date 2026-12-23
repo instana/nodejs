@@ -2,8 +2,6 @@
  * (c) Copyright IBM Corp. 2026
  */
 
-/* global BigInt */
-
 'use strict';
 
 const { ENTRY } = require('./constants');
@@ -61,13 +59,13 @@ exports.evaluate = function evaluate(span, parentSpan) {
  * @returns {SamplingDecision | null}
  */
 function decideForNewTrace(traceId) {
-  const sampling = config?.tracing?.sampling;
-  // If there is a sampling config, the config normalizer has already set type, threshold and precision.
-  if (!sampling || BigInt(sampling.threshold) === BigInt(0)) {
+  const sampling = config.tracing.sampling;
+  // If there is a sampling config, the config normalizer has already validated it and set it
+  if (!sampling || sampling.threshold === '0') {
     return null;
   }
   const { type, precision } = sampling;
-  const threshold = String(sampling.threshold);
+  const threshold = /** @type {string} */ (sampling.threshold);
   return {
     sampled: samplingUtil.shouldSample(samplingUtil.extractRandomnessValue(traceId), threshold),
     sm: { s: type, th: threshold, p: precision },

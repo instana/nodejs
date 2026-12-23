@@ -28,17 +28,12 @@ function httpEntrySpan(traceId) {
 
 describe('tracing/samplingEvaluator', () => {
   afterEach(() => {
-    samplingEvaluator.init({});
+    samplingEvaluator.init({ tracing: {} });
   });
 
   describe('a trace that starts at this tracer', () => {
     it('must not decide when sampling is not configured', () => {
       samplingEvaluator.init(configWithSampling(undefined));
-      expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId))).to.be.null;
-    });
-
-    it('must not decide when the configuration is missing completely', () => {
-      samplingEvaluator.init({});
       expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId))).to.be.null;
     });
 

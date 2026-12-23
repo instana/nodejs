@@ -92,6 +92,12 @@ module.exports = function () {
       registerDistributionTest(getControls, entrySpanCount => expect(entrySpanCount).to.equal(REQUESTS))
     );
 
+    registerSuite({ title: 'with a sampling rate of 200%', env: { INSTANA_TEST_SAMPLING_RATE: '200' } }, getControls =>
+      // 200 is not a valid rate (valid: integer 1-100). The sampling config is rejected and tracing behaves as if no
+      // sampling was configured, so every request is traced.
+      registerDistributionTest(getControls, entrySpanCount => expect(entrySpanCount).to.equal(REQUESTS))
+    );
+
     registerSuite({ title: 'with a sampling rate of 1%', env: { INSTANA_TEST_SAMPLING_RATE: '1' } }, getControls =>
       registerDistributionTest(getControls, entrySpanCount => {
         // Binomial(200, 0.01): mean 2, standard deviation ~1.4.
