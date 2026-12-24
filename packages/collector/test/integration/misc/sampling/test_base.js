@@ -168,15 +168,15 @@ module.exports = function () {
       getControls => {
         registerDistributionTest(getControls, entrySpanCount => expect(entrySpanCount).to.equal(REQUESTS));
 
-        it('must behave exactly as without sampling: no sm, no pr/ty, no ot', async () => {
+        it('must sample every trace and describe it with th=0', async () => {
           const propagated = await getControls().sendRequest({ method: 'GET', path: '/downstream' });
           expect(propagated['x-instana-l']).to.equal('1');
-          expect(propagated.tracestate).to.match(/^in=[0-9a-f]+;[0-9a-f]{16}$/);
+          expect(propagated.tracestate).to.match(/^in=[0-9a-f]+;[0-9a-f]{16};pr:4;ty:1,ot=th:0$/);
 
           await retry(async () => {
             const spans = await getEntrySpans();
             expect(spans).to.have.lengthOf(1);
-            expect(spans[0].sm).to.not.exist;
+            expect(spans[0].sm).to.deep.equal({ s: 1, th: '0', p: 4 });
           });
         });
       }

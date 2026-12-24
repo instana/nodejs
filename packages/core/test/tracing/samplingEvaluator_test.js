@@ -37,9 +37,12 @@ describe('tracing/samplingEvaluator', () => {
       expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId))).to.be.null;
     });
 
-    it('must not decide for a rate of 100% (threshold 0)', () => {
+    it('must sample every trace for a rate of 100% (threshold 0) and describe it', () => {
       samplingEvaluator.init(configWithSampling({ rate: 100, type: 1, threshold: '0', precision: 4 }));
-      expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId))).to.be.null;
+      const decision = samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId));
+      expect(decision.sampled).to.be.true;
+      expect(decision.sm).to.deep.equal({ s: 1, th: '0', p: 4 });
+      expect(decision.thresholdHex).to.equal('0');
     });
 
     it('must sample a trace with rv >= threshold', () => {
@@ -73,7 +76,7 @@ describe('tracing/samplingEvaluator', () => {
       expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId)).sampled).to.be.false;
 
       config.tracing.sampling = { rate: 100, type: 1, threshold: '0', precision: 4 };
-      expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId))).to.be.null;
+      expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId)).sampled).to.be.true;
     });
   });
 

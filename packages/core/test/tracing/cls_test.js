@@ -15,7 +15,7 @@ describe('tracing/cls', () => {
 
   beforeEach(() => {
     // reload to clear vars
-    cls = proxyquire('../../src/tracing/cls', {});
+    cls = proxyquire('../../src/tracing/cls', { './samplingEvaluator': { evaluate: () => null } });
     cls.init({ logger: testUtils.createFakeLogger() });
   });
 
@@ -419,7 +419,8 @@ describe('tracing/cls', () => {
     }
 
     beforeEach(() => {
-      w3c.init({ logger: testUtils.createFakeLogger() });
+      cls = proxyquire('../../src/tracing/cls', {});
+      cls.init({ logger: testUtils.createFakeLogger() });
     });
 
     afterEach(() => {
@@ -438,14 +439,14 @@ describe('tracing/cls', () => {
         });
       });
 
-      it('must not touch spans and the trace context for a rate of 100% (threshold 0)', () => {
+      it('must sample every trace and describe it for a rate of 100% (threshold 0)', () => {
         configureSampling({ rate: 100, type: 1, threshold: '0', precision: 4 });
         cls.ns.run(() => {
           const traceContext = w3c.create(unsampledTraceId, '0000000000000000', true);
           const span = cls.startSpan({ ...entrySpanAttributes(unsampledTraceId), w3cTraceContext: traceContext });
           expect(span.isIgnored).to.be.false;
-          expect(span.sm).to.not.exist;
-          expect(traceContext.renderTraceState()).to.equal(`in=${span.t};${span.s}`);
+          expect(span.sm).to.deep.equal({ s: 1, th: '0', p: 4 });
+          expect(traceContext.renderTraceState()).to.equal(`in=${span.t};${span.s};pr:4;ty:1,ot=th:0`);
         });
       });
 

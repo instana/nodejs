@@ -52,9 +52,6 @@ exports.evaluate = function evaluate(span, parentSpan) {
 };
 
 /**
- * Returns null if sampling is not active (nothing configured, or a rate of 100%, which is a threshold of 0), then the
- * tracer behaves as before.
- *
  * @param {string} traceId
  * @returns {SamplingDecision | null}
  */
