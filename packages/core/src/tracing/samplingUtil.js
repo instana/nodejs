@@ -31,6 +31,17 @@ exports.shouldSample = function shouldSample(rv, threshold) {
 };
 
 /**
+ * The reverse of thresholdToHex: parses the threshold of an incoming ot key-value pair (1 to 14 hex digits, trailing
+ * zeros might have been removed by the sender) into the decimal string that is reported as span.sm.th.
+ *
+ * @param {string} thresholdHex
+ * @returns {string}
+ */
+exports.hexToThreshold = function hexToThreshold(thresholdHex) {
+  return BigInt(`0x${thresholdHex.padEnd(HEX_DIGITS, '0')}`).toString();
+};
+
+/**
  * Renders the threshold for the ot key-value pair of tracestate: 14 hex digits, cut off (not rounded) after the
  * precision, trailing zeros removed as OpenTelemetry does. Examples: 50% is `8`, 99% with precision 4 is `028f`.
  *

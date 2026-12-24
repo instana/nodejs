@@ -563,5 +563,56 @@ describe('tracing/cls', () => {
         });
       });
     });
+
+    describe('a trace that continues from another service', () => {
+      const incomingAttributes = traceId => ({
+        ...entrySpanAttributes(traceId),
+        parentSpanId: 'b7ad6b7169203331'
+      });
+
+      it('OpenTelemetry sampled: must set span.sm and pr:4;ty:1, and forward ot unchanged (no local decision)', () => {
+        configureSampling({ rate: 10, type: 1, threshold: '64851834634135142', precision: 14 });
+        cls.ns.run(() => {
+          // rv of the trace ID would be dropped by the local 10% config, but upstream has decided
+          const traceContext = w3c.parse(
+            `00-0000000000000000${unsampledTraceId}-b7ad6b7169203331-01`,
+            'ot=th:8;rv:1234567890abcd,rojo=00f067aa0ba902b7'
+          );
+          const span = cls.startSpan({ ...incomingAttributes(unsampledTraceId), w3cTraceContext: traceContext });
+          expect(span.isIgnored).to.be.false;
+          expect(span.sm).to.deep.equal({ s: 1, th: threshold50, p: 4 });
+          expect(traceContext.renderTraceState()).to.equal(
+            `in=${span.t};${span.s};pr:4;ty:1,ot=th:8;rv:1234567890abcd,rojo=00f067aa0ba902b7`
+          );
+        });
+      });
+
+      it('Instana: must reuse pr and ty from the in key-value pair and forward ot unchanged', () => {
+        configureSampling(rateConfig50());
+        cls.ns.run(() => {
+          const traceContext = w3c.parse(
+            `00-0000000000000000${sampledTraceId}-b7ad6b7169203331-01`,
+            `in=${sampledTraceId};b7ad6b7169203331;pr:14;ty:2,ot=th:e666`
+          );
+          const span = cls.startSpan({ ...incomingAttributes(sampledTraceId), w3cTraceContext: traceContext });
+          expect(span.sm).to.deep.equal({ s: 2, th: '64851394829484032', p: 14 });
+          expect(traceContext.renderTraceState()).to.equal(`in=${span.t};${span.s};pr:14;ty:2,ot=th:e666`);
+        });
+      });
+
+      it('must not set span.sm and pr/ty when upstream has no ot threshold', () => {
+        configureSampling(rateConfig50());
+        cls.ns.run(() => {
+          const traceContext = w3c.parse(
+            `00-0000000000000000${unsampledTraceId}-b7ad6b7169203331-01`,
+            'rojo=00f067aa0ba902b7'
+          );
+          const span = cls.startSpan({ ...incomingAttributes(unsampledTraceId), w3cTraceContext: traceContext });
+          expect(span.isIgnored).to.be.false;
+          expect(span.sm).to.not.exist;
+          expect(traceContext.renderTraceState()).to.equal(`in=${span.t};${span.s},rojo=00f067aa0ba902b7`);
+        });
+      });
+    });
   });
 });

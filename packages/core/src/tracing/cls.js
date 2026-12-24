@@ -396,7 +396,7 @@ function startSpan(spanAttributes = {}) {
     });
   }
 
-  const decision = samplingEvaluator.evaluate(span, parentSpan);
+  const decision = samplingEvaluator.evaluate(span, parentSpan, spanAttributes.w3cTraceContext);
   if (decision && !decision.sampled) {
     return dropTrace(span, w3cTraceContext);
   } else if (decision) {
@@ -405,7 +405,9 @@ function startSpan(spanAttributes = {}) {
     span.sm = decision.sm;
     if (w3cTraceContext) {
       w3cTraceContext.setInstanaSampling(decision.precision, decision.type);
-      w3cTraceContext.setOtelThreshold(decision.thresholdHex);
+      if (decision.thresholdHex) {
+        w3cTraceContext.setOtelThreshold(decision.thresholdHex);
+      }
     }
   }
 
