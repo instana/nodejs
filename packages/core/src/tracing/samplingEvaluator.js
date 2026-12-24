@@ -61,7 +61,7 @@ exports.evaluate = function evaluate(span, parentSpan) {
 function decideForNewTrace(traceId) {
   const sampling = config.tracing.sampling;
   // If there is a sampling config, the config normalizer has already validated it and set it
-  if (!sampling || sampling.threshold === '0') {
+  if (!sampling) {
     return null;
   }
   const { type, precision } = sampling;
