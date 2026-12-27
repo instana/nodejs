@@ -1305,7 +1305,7 @@
     "core": false,
     "versions": [
       {
-        "v": "7.10.1",
+        "v": "8.0.1",
         "node": ">=20.19.0 <23 || >=24",
         "skipValidation": true,
         "overrides": {
