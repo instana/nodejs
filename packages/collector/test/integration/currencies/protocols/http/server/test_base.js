@@ -699,9 +699,7 @@ module.exports = function (name, version, isLatest) {
           .then(() =>
             retry(() =>
               agentControls.getSpans().then(spans => {
-                const httpEntries = spans.filter(
-                  s => s.n === 'node.http.server' && s.data.http.url === '/checkout'
-                );
+                const httpEntries = spans.filter(s => s.n === 'node.http.server' && s.data.http.url === '/checkout');
                 expect(httpEntries).to.have.lengthOf.at.least(1);
                 expect(httpEntries[0].t).to.be.a('string');
               })
@@ -776,9 +774,7 @@ module.exports = function (name, version, isLatest) {
           .then(() =>
             retry(() =>
               agentControlsWithServerTimingDisabled.getSpans().then(spans => {
-                const httpEntries = spans.filter(
-                  s => s.n === 'node.http.server' && s.data.http.url === '/checkout'
-                );
+                const httpEntries = spans.filter(s => s.n === 'node.http.server' && s.data.http.url === '/checkout');
                 expect(httpEntries).to.have.lengthOf.at.least(1);
                 expect(httpEntries[0].t).to.be.a('string');
               })
