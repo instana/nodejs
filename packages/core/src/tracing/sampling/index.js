@@ -6,6 +6,18 @@
 
 const evaluator = require('./evaluator');
 
-exports.init = evaluator.init;
-exports.activate = evaluator.activate;
+/**
+ * @param {import('../../config').InstanaConfig} config
+ */
+exports.init = function init(config) {
+  evaluator.init(config);
+};
+
+/**
+ * @param {import('../../config').InstanaConfig} config
+ */
+exports.activate = function activate(config) {
+  evaluator.activate(config);
+};
+
 exports.evaluate = evaluator.evaluate;
