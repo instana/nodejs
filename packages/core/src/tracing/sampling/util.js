@@ -20,8 +20,6 @@ exports.extractRandomnessValue = function extractRandomnessValue(traceId) {
 };
 
 /**
- * The sampling decision: sampled if rv >= threshold. A higher threshold means fewer sampled traces.
- *
  * @param {bigint} rv randomness value
  * @param {string | number | bigint} threshold decimal threshold, a string when produced by the config normalizer
  * @returns {boolean}
