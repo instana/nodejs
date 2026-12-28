@@ -425,7 +425,7 @@ function startSpan(spanAttributes = {}) {
 
   const decision = samplingEvaluator.evaluate(span, parentSpan);
   if (decision && !decision.sampled) {
-    return dropTrace(span, w3cTraceContext);
+    return dropUnsampledTrace(span, w3cTraceContext);
   } else if (decision) {
     // Sampled: tell the backend (span.sm) and downstream tracers (pr and ty in the in key-value pair, th in the ot
     // key-value pair of tracestate).
@@ -465,7 +465,7 @@ function startSpan(spanAttributes = {}) {
  * @param {import('./w3c_trace_context/W3cTraceContext')} [w3cTraceContext]
  * @returns {InstanaSpan} the unsampled span
  */
-function dropTrace(span, w3cTraceContext) {
+function dropUnsampledTrace(span, w3cTraceContext) {
   const unsampledW3cTraceContext = w3c.createEmptyUnsampled(span.t, tracingUtil.generateRandomSpanId());
   if (w3cTraceContext) {
     unsampledW3cTraceContext.traceStateHead = w3cTraceContext.traceStateHead;
