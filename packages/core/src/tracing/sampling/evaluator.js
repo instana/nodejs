@@ -10,12 +10,15 @@ const samplingUtil = require('./util');
 
 /** @type {import('../../config').InstanaConfig} */
 let config;
+/** @type {import('../../core').GenericLogger | undefined} */
+let logger;
 
 /**
  * @param {import('../../config').InstanaConfig} _config
  */
 exports.init = function init(_config) {
   config = _config;
+  logger = _config.logger;
 };
 
 /**
@@ -23,6 +26,7 @@ exports.init = function init(_config) {
  */
 exports.activate = function activate(_config) {
   config = _config;
+  logger = _config.logger;
 };
 
 /**
@@ -68,7 +72,13 @@ function decideForNewTrace(traceId) {
     return null;
   }
   const threshold = /** @type {string} */ (sampling.threshold);
-  if (!samplingUtil.shouldSample(samplingUtil.extractRandomnessValue(traceId), threshold)) {
+  const randomValue = samplingUtil.extractRandomnessValue(traceId);
+  if (!samplingUtil.shouldSample(randomValue, threshold)) {
+    if (logger && typeof logger.trace === 'function') {
+      logger.trace(
+        `Sampling decision: trace ${traceId} was not sampled (randomness value: 0x${randomValue.toString(16)}, threshold: 0x${BigInt(threshold).toString(16)}).`
+      );
+    }
     return { sampled: false };
   }
 

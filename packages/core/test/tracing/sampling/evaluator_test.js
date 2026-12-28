@@ -5,6 +5,7 @@
 'use strict';
 
 const expect = require('chai').expect;
+const sinon = require('sinon');
 
 const { ENTRY, EXIT } = require('../../../src/tracing/constants');
 const samplingEvaluator = require('../../../src/tracing/sampling/evaluator');
@@ -56,8 +57,14 @@ describe('tracing/sampling/evaluator', () => {
     });
 
     it('must not sample a trace with rv < threshold', () => {
-      samplingEvaluator.init(configWithSampling({ rate: 50, type: 1, threshold: threshold50, precision: 4 }));
+      const traceStub = sinon.stub();
+      samplingEvaluator.init({
+        ...configWithSampling({ rate: 50, type: 1, threshold: threshold50, precision: 4 }),
+        logger: { trace: traceStub }
+      });
       expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId)).sampled).to.be.false;
+      expect(traceStub.calledOnce).to.be.true;
+      expect(traceStub.firstCall.args[0]).to.include(`Sampling decision: trace ${unsampledTraceId} was not sampled`);
     });
 
     it('must only return the sampled flag for a trace that is not sampled', () => {
