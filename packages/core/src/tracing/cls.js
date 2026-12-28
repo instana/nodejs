@@ -422,17 +422,10 @@ function startSpan(spanAttributes = {}) {
     });
   }
 
-  const decision = sampling.evaluate(span, parentSpan);
-  if (decision && !decision.sampled) {
-    return dropUnsampledTrace(span, w3cTraceContext);
-  } else if (decision) {
-    // Sampled: tell the backend (span.sm) and downstream tracers (pr and ty in the in key-value pair, th in the ot
-    // key-value pair of tracestate).
-    span.sm = decision.sm;
-    if (w3cTraceContext) {
-      w3cTraceContext.setInstanaSampling(decision.precision, decision.type);
-      w3cTraceContext.setOtelThreshold(decision.thresholdHex);
-    }
+  // If the trace was dropped by sampling, we do not process the span further and return the unsampled span instead.
+  const unsampledSpan = handleSampling(span, parentSpan, w3cTraceContext);
+  if (unsampledSpan) {
+    return unsampledSpan;
   }
 
   if (span.k === ENTRY) {
@@ -453,6 +446,35 @@ function startSpan(spanAttributes = {}) {
   // this span is transmitted.
   span.addCleanup(ns.set(currentSpanKey, span));
   return span;
+}
+
+/**
+ * Applies head-based sampling to a span that is about to start. If the trace is not selected, it is dropped and the
+ * unsampled span is returned. If it is selected, the sampling decision is recorded for the backend (span.sm) and for
+ * downstream tracers (pr and ty in the in key-value pair, th in the ot key-value pair of tracestate), and nothing is
+ * returned. Nothing happens either if the span is not subject to sampling.
+ *
+ * @param {InstanaSpan} span
+ * @param {import('../core').InstanaBaseSpan | undefined} parentSpan
+ * @param {import('./w3c_trace_context/W3cTraceContext')} [w3cTraceContext]
+ * @returns {InstanaSpan | undefined} the unsampled span if the trace has been dropped
+ */
+function handleSampling(span, parentSpan, w3cTraceContext) {
+  const decision = sampling.evaluate(span, parentSpan);
+  if (!decision) {
+    return undefined;
+  }
+
+  if (!decision.sampled) {
+    return dropUnsampledTrace(span, w3cTraceContext);
+  }
+
+  span.sm = decision.sm;
+  if (w3cTraceContext) {
+    w3cTraceContext.setInstanaSampling(decision.precision, decision.type);
+    w3cTraceContext.setOtelThreshold(decision.thresholdHex);
+  }
+  return undefined;
 }
 
 /**
