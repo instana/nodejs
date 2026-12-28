@@ -2,6 +2,8 @@
  * (c) Copyright IBM Corp. 2026
  */
 
+/* global BigInt */
+
 'use strict';
 
 const { ENTRY } = require('../constants');
@@ -76,7 +78,9 @@ function decideForNewTrace(traceId) {
   if (!samplingUtil.shouldSample(randomValue, threshold)) {
     if (logger && typeof logger.trace === 'function') {
       logger.trace(
-        `Sampling decision: trace ${traceId} was not sampled (randomness value: 0x${randomValue.toString(16)}, threshold: 0x${BigInt(threshold).toString(16)}).`
+        `Sampling decision: trace ${traceId} was not sampled (randomness value: 0x${randomValue.toString(
+          16
+        )}, threshold: 0x${BigInt(threshold).toString(16)}).`
       );
     }
     return { sampled: false };

@@ -412,7 +412,12 @@ describe('tracing/cls', () => {
     ].forEach(([factory, className]) => {
       it(`${factory} must log the span class and fall back to EXIT`, () => {
         cls.ns.run(() => {
-          const span = cls[factory]({ spanName: 'cls-test-run', kind: 42, traceId: 'aa10000000000000', parentId: 'bb' });
+          const span = cls[factory]({
+            spanName: 'cls-test-run',
+            kind: 42,
+            traceId: 'aa10000000000000',
+            parentId: 'bb'
+          });
           expect(span.constructor.name).to.equal(className);
           expect(span.k).to.equal(constants.EXIT);
           expect(warnings).to.deep.equal([
