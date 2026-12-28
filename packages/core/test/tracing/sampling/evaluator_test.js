@@ -60,9 +60,15 @@ describe('tracing/sampling/evaluator', () => {
       expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId)).sampled).to.be.false;
     });
 
+    it('must only return the sampled flag for a trace that is not sampled', () => {
+      samplingEvaluator.init(configWithSampling({ rate: 50, type: 1, threshold: threshold50, precision: 4 }));
+      expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId))).to.deep.equal({ sampled: false });
+    });
+
     it('must use the precision from the configuration', () => {
       samplingEvaluator.init(configWithSampling({ type: 1, threshold: threshold10, precision: 14 }));
-      const decision = samplingEvaluator.evaluate(httpEntrySpan(sampledTraceId));
+      // rv 0xf0000000000000 >= threshold 0xe6666666666666
+      const decision = samplingEvaluator.evaluate(httpEntrySpan('aaaaaaaaaaaaaaaaaaf0000000000000'));
       expect(decision.thresholdHex).to.equal('e6666666666666');
       expect(decision.sm.p).to.equal(14);
     });

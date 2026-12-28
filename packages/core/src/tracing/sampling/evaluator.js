@@ -26,12 +26,21 @@ exports.activate = function activate(_config) {
 };
 
 /**
- * @typedef {Object} SamplingDecision
- * @property {boolean} sampled
+ * @typedef {Object} SampledDecision
+ * @property {true} sampled
  * @property {{ s: number, th: string, p: number }} sm the span.sm metadata for the backend (type, threshold, precision)
  * @property {string} thresholdHex threshold for the ot key-value pair in tracestate
  * @property {number} precision pr for the in key-value pair in tracestate
  * @property {number} type ty for the in key-value pair in tracestate
+ */
+
+/**
+ * @typedef {Object} UnsampledDecision
+ * @property {false} sampled
+ */
+
+/**
+ * @typedef {SampledDecision | UnsampledDecision} SamplingDecision
  */
 
 /**
@@ -58,10 +67,15 @@ function decideForNewTrace(traceId) {
   if (!sampling) {
     return null;
   }
-  const { type, precision } = sampling;
   const threshold = /** @type {string} */ (sampling.threshold);
+  if (!samplingUtil.shouldSample(samplingUtil.extractRandomnessValue(traceId), threshold)) {
+    return { sampled: false };
+  }
+
+  // The remaining values are only needed for sampled traces.
+  const { type, precision } = sampling;
   return {
-    sampled: samplingUtil.shouldSample(samplingUtil.extractRandomnessValue(traceId), threshold),
+    sampled: true,
     sm: { s: type, th: threshold, p: precision },
     thresholdHex: samplingUtil.formatOtelThreshold(threshold, precision),
     precision,
