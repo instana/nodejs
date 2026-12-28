@@ -15,7 +15,7 @@ describe('tracing/cls', () => {
 
   beforeEach(() => {
     // reload to clear vars
-    cls = proxyquire('../../src/tracing/cls', { './samplingEvaluator': { evaluate: () => null } });
+    cls = proxyquire('../../src/tracing/cls', { './sampling': { evaluate: () => null } });
     cls.init({ logger: testUtils.createFakeLogger() });
   });
 
@@ -424,7 +424,7 @@ describe('tracing/cls', () => {
   });
 
   describe('sampling', () => {
-    const samplingEvaluator = require('../../src/tracing/samplingEvaluator');
+    const samplingEvaluator = require('../../src/tracing/sampling');
     const w3c = require('../../src/tracing/w3c_trace_context');
 
     const threshold50 = '36028797018963968'; // 0x80000000000000

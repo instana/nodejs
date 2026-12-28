@@ -8,7 +8,7 @@
 const leftPad = require('./leftPad');
 const spanBuffer = require('./spanBuffer');
 const tracingUtil = require('./tracingUtil');
-const samplingEvaluator = require('./samplingEvaluator');
+const sampling = require('./sampling');
 const w3c = require('./w3c_trace_context');
 const { ENTRY, EXIT, INTERMEDIATE, isExitSpan } = require('./constants');
 const hooked = require('./clsHooked');
@@ -83,7 +83,6 @@ class InstanaSpan {
     this.p = undefined;
     this.n = name;
     this.k = undefined;
-    // sampling metadata, only set when a sampling rate is in effect (see samplingEvaluator)
     this.sm = undefined;
     if (processIdentityProvider && typeof processIdentityProvider.getFrom === 'function') {
       this.f = processIdentityProvider.getFrom();
@@ -423,7 +422,7 @@ function startSpan(spanAttributes = {}) {
     });
   }
 
-  const decision = samplingEvaluator.evaluate(span, parentSpan);
+  const decision = sampling.evaluate(span, parentSpan);
   if (decision && !decision.sampled) {
     return dropUnsampledTrace(span, w3cTraceContext);
   } else if (decision) {

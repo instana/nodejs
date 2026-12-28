@@ -6,8 +6,8 @@
 
 const expect = require('chai').expect;
 
-const { ENTRY, EXIT } = require('../../src/tracing/constants');
-const samplingEvaluator = require('../../src/tracing/samplingEvaluator');
+const { ENTRY, EXIT } = require('../../../src/tracing/constants');
+const samplingEvaluator = require('../../../src/tracing/sampling/evaluator');
 
 // 2^56 * (100 - rate) / 100, as calculated by the config normalizer
 const threshold50 = '36028797018963968'; // 0x80000000000000
@@ -26,7 +26,7 @@ function httpEntrySpan(traceId) {
   return { n: 'node.http.server', k: ENTRY, t: traceId, p: undefined, data: {} };
 }
 
-describe('tracing/samplingEvaluator', () => {
+describe('tracing/sampling/evaluator', () => {
   afterEach(() => {
     samplingEvaluator.init({ tracing: {} });
   });

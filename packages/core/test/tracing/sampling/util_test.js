@@ -7,7 +7,7 @@
 'use strict';
 
 const expect = require('chai').expect;
-const samplingUtil = require('../../src/tracing/samplingUtil');
+const samplingUtil = require('../../../src/tracing/sampling/util');
 
 // 2^56 * (100 - rate) / 100, as calculated by the config normalizer
 const threshold50 = '36028797018963968'; // 0x80000000000000
@@ -15,7 +15,7 @@ const threshold25 = '54043195528445952'; // 0xc0000000000000
 const threshold10 = '64851834634135142'; // 0xe6666666666666
 const threshold99 = '720575940379279'; // 0x28f5c28f5c28f
 
-describe('tracing/samplingUtil', () => {
+describe('tracing/sampling/util', () => {
   describe('extractRandomnessValue', () => {
     it('must use the least-significant 56 bits of a 128 bit trace ID', () => {
       expect(samplingUtil.extractRandomnessValue('0123456789abcdef0123456789abcdef')).to.equal(

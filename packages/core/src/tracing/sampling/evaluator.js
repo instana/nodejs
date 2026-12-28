@@ -4,24 +4,22 @@
 
 'use strict';
 
-const { ENTRY } = require('./constants');
-const { HTTP_SERVER_SPAN_NAME } = require('./spanNameMapper');
-const samplingUtil = require('./samplingUtil');
+const { ENTRY } = require('../constants');
+const { HTTP_SERVER_SPAN_NAME } = require('../spanNameMapper');
+const samplingUtil = require('./util');
 
-/** @type {import('../config').InstanaConfig} */
+/** @type {import('../../config').InstanaConfig} */
 let config;
 
 /**
- * @param {import('../config').InstanaConfig} _config
+ * @param {import('../../config').InstanaConfig} _config
  */
 exports.init = function init(_config) {
   config = _config;
 };
 
 /**
- * The agent configuration is merged into the config object in place when the agent connection has been established
- * (and might be updated later), so we do not cache the threshold but read it for every decision.
- * @param {import('../config').InstanaConfig} _config
+ * @param {import('../../config').InstanaConfig} _config
  */
 exports.activate = function activate(_config) {
   config = _config;
@@ -40,8 +38,8 @@ exports.activate = function activate(_config) {
  * Makes the sampling decision for a span that is about to start. Only an HTTP server entry span that starts a new trace
  * gets a decision, all other spans follow the decision of their trace.
  *
- * @param {import('../core').InstanaBaseSpan} span
- * @param {import('../core').InstanaBaseSpan} [parentSpan]
+ * @param {import('../../core').InstanaBaseSpan} span
+ * @param {import('../../core').InstanaBaseSpan} [parentSpan]
  * @returns {SamplingDecision | null}
  */
 exports.evaluate = function evaluate(span, parentSpan) {
