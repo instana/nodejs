@@ -66,7 +66,7 @@ function decideForNewTrace(traceId) {
   return {
     sampled: samplingUtil.shouldSample(samplingUtil.extractRandomnessValue(traceId), threshold),
     sm: { s: type, th: threshold, p: precision },
-    thresholdHex: samplingUtil.thresholdToHex(threshold, precision),
+    thresholdHex: samplingUtil.formatOtelThreshold(threshold, precision),
     precision,
     type
   };

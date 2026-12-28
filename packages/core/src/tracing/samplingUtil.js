@@ -38,7 +38,7 @@ exports.shouldSample = function shouldSample(rv, threshold) {
  * @param {number} precision number of hex digits, 1 to 14
  * @returns {string}
  */
-exports.thresholdToHex = function thresholdToHex(threshold, precision) {
+exports.formatOtelThreshold = function formatOtelThreshold(threshold, precision) {
   const digits = BigInt(threshold).toString(16).padStart(HEX_DIGITS, '0').slice(0, precision);
   return digits.replace(/0+$/, '') || '0';
 };

@@ -40,34 +40,34 @@ describe('tracing/samplingUtil', () => {
     });
   });
 
-  describe('thresholdToHex', () => {
+  describe('formatOtelThreshold', () => {
     it('must strip trailing zeros like OpenTelemetry', () => {
-      expect(samplingUtil.thresholdToHex(threshold50, 4)).to.equal('8');
-      expect(samplingUtil.thresholdToHex(threshold25, 4)).to.equal('c');
-      expect(samplingUtil.thresholdToHex(threshold50, 14)).to.equal('8');
+      expect(samplingUtil.formatOtelThreshold(threshold50, 4)).to.equal('8');
+      expect(samplingUtil.formatOtelThreshold(threshold25, 4)).to.equal('c');
+      expect(samplingUtil.formatOtelThreshold(threshold50, 14)).to.equal('8');
     });
 
     it('must keep at least one digit', () => {
-      expect(samplingUtil.thresholdToHex('0', 4)).to.equal('0');
+      expect(samplingUtil.formatOtelThreshold('0', 4)).to.equal('0');
     });
 
     it('must truncate, not round', () => {
-      expect(samplingUtil.thresholdToHex(threshold10, 4)).to.equal('e666');
-      expect(samplingUtil.thresholdToHex(threshold10, 14)).to.equal('e6666666666666');
+      expect(samplingUtil.formatOtelThreshold(threshold10, 4)).to.equal('e666');
+      expect(samplingUtil.formatOtelThreshold(threshold10, 14)).to.equal('e6666666666666');
     });
 
     it('must keep leading zeros', () => {
-      expect(samplingUtil.thresholdToHex(threshold99, 4)).to.equal('028f');
+      expect(samplingUtil.formatOtelThreshold(threshold99, 4)).to.equal('028f');
     });
 
     it('must support the full 14 digit range', () => {
-      expect(samplingUtil.thresholdToHex(threshold99, 14)).to.equal('028f5c28f5c28f');
-      expect(samplingUtil.thresholdToHex('1', 14)).to.equal('00000000000001');
+      expect(samplingUtil.formatOtelThreshold(threshold99, 14)).to.equal('028f5c28f5c28f');
+      expect(samplingUtil.formatOtelThreshold('1', 14)).to.equal('00000000000001');
     });
 
     it('must accept bigint and number thresholds', () => {
-      expect(samplingUtil.thresholdToHex(BigInt(threshold50), 4)).to.equal('8');
-      expect(samplingUtil.thresholdToHex(4096, 14)).to.equal('00000000001');
+      expect(samplingUtil.formatOtelThreshold(BigInt(threshold50), 4)).to.equal('8');
+      expect(samplingUtil.formatOtelThreshold(4096, 14)).to.equal('00000000001');
     });
   });
 });
