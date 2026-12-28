@@ -168,6 +168,12 @@ class InstanaSpan {
       writable: true,
       enumerable: false
     });
+    // Indicates whether the span has been dropped by head-based sampling (see InstanaUnsampledSpan).
+    Object.defineProperty(this, 'isUnsampled', {
+      value: false,
+      writable: true,
+      enumerable: false
+    });
     // This property "shouldSuppressDownstream" currently applicable only for ignoring endpoints.
     // When a span is ignored, downstream suppression is automatically enabled.
     // However, if required, downstream suppression propagation can be explicitly disabled
@@ -300,18 +306,39 @@ class InstanaIgnoredSpan extends InstanaSpan {
 }
 
 /**
- * This class represents a span that has been dropped by head-based sampling. It behaves like an ignored span (it is
- * never transmitted, but the trace ID stays accessible via `instana.currentSpan()`), with one difference: downstream
- * suppression is always on.
+ * This class represents a span that has been dropped by head-based sampling.It is never transmitted,
+ * but the trace ID stays accessible via `instana.currentSpan()`. Downstream suppression is always on.
  */
-class InstanaUnsampledSpan extends InstanaIgnoredSpan {
+class InstanaUnsampledSpan extends InstanaSpan {
   /**
    * @param {string} name
    * @param {object} data
    */
   constructor(name, data) {
     super(name, data);
+    this.isUnsampled = true;
     this.shouldSuppressDownstream = true;
+  }
+
+  transmit() {
+    if (!this.transmitted && !this.manualEndMode) {
+      this.cleanup();
+      this.transmitted = true;
+    }
+  }
+
+  transmitManual() {
+    if (!this.transmitted) {
+      this.cleanup();
+      this.transmitted = true;
+    }
+  }
+
+  cancel() {
+    if (!this.transmitted) {
+      this.cleanup();
+      this.transmitted = true;
+    }
   }
 }
 
@@ -528,15 +555,15 @@ function setUnsampledSpan({ spanName, kind, traceId, parentId, data = {} }) {
 
 /**
  * Shared implementation of setIgnoredSpan and setUnsampledSpan.
- * @param {InstanaIgnoredSpan} span
+ * @param {InstanaIgnoredSpan | InstanaUnsampledSpan} span
  * @param {number} kind
  * @param {string} traceId
  * @param {string} parentId
- * @returns {InstanaIgnoredSpan}
+ * @returns {InstanaIgnoredSpan | InstanaUnsampledSpan}
  */
 function putNonTransmittedSpan(span, kind, traceId, parentId) {
   if (!kind || (kind !== ENTRY && kind !== EXIT && kind !== INTERMEDIATE)) {
-    logger.warn(`Invalid ignored span (${span.n}) without kind/with invalid kind: ${kind}, assuming EXIT.`);
+    logger.warn(`Invalid ${span.constructor.name} (${span.n}) without kind/with invalid kind: ${kind}, assuming EXIT.`);
     kind = EXIT;
   }
 
@@ -855,6 +882,8 @@ module.exports = {
   activate,
   startSpan,
   putPseudoSpan,
+  setIgnoredSpan,
+  setUnsampledSpan,
   getCurrentEntrySpan,
   setCurrentSpan,
   getCurrentSpan,

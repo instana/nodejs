@@ -396,6 +396,33 @@ describe('tracing/cls', () => {
     });
   });
 
+  describe('non-transmitted spans with an invalid kind', () => {
+    let warnings;
+
+    beforeEach(() => {
+      warnings = [];
+      const logger = testUtils.createFakeLogger();
+      logger.warn = message => warnings.push(message);
+      cls.init({ logger });
+    });
+
+    [
+      ['setIgnoredSpan', 'InstanaIgnoredSpan'],
+      ['setUnsampledSpan', 'InstanaUnsampledSpan']
+    ].forEach(([factory, className]) => {
+      it(`${factory} must log the span class and fall back to EXIT`, () => {
+        cls.ns.run(() => {
+          const span = cls[factory]({ spanName: 'cls-test-run', kind: 42, traceId: 'aa10000000000000', parentId: 'bb' });
+          expect(span.constructor.name).to.equal(className);
+          expect(span.k).to.equal(constants.EXIT);
+          expect(warnings).to.deep.equal([
+            `Invalid ${className} (cls-test-run) without kind/with invalid kind: 42, assuming EXIT.`
+          ]);
+        });
+      });
+    });
+  });
+
   describe('sampling', () => {
     const samplingEvaluator = require('../../src/tracing/samplingEvaluator');
     const w3c = require('../../src/tracing/w3c_trace_context');
@@ -433,7 +460,7 @@ describe('tracing/cls', () => {
         cls.ns.run(() => {
           const traceContext = w3c.create(unsampledTraceId, '0000000000000000', true);
           const span = cls.startSpan({ ...entrySpanAttributes(unsampledTraceId), w3cTraceContext: traceContext });
-          expect(span.isIgnored).to.be.false;
+          expect(span.isUnsampled).to.be.false;
           expect(span.sm).to.not.exist;
           expect(traceContext.renderTraceState()).to.equal(`in=${span.t};${span.s}`);
         });
@@ -444,7 +471,7 @@ describe('tracing/cls', () => {
         cls.ns.run(() => {
           const traceContext = w3c.create(unsampledTraceId, '0000000000000000', true);
           const span = cls.startSpan({ ...entrySpanAttributes(unsampledTraceId), w3cTraceContext: traceContext });
-          expect(span.isIgnored).to.be.false;
+          expect(span.isUnsampled).to.be.false;
           expect(span.sm).to.deep.equal({ s: 1, th: '0', p: 4 });
           expect(traceContext.renderTraceState()).to.equal(`in=${span.t};${span.s};pr:4;ty:1,ot=th:0`);
         });
@@ -455,7 +482,7 @@ describe('tracing/cls', () => {
         cls.ns.run(() => {
           const traceContext = w3c.create(sampledTraceId, '0000000000000000', true);
           const span = cls.startSpan({ ...entrySpanAttributes(sampledTraceId), w3cTraceContext: traceContext });
-          expect(span.isIgnored).to.be.false;
+          expect(span.isUnsampled).to.be.false;
           expect(span.sm).to.deep.equal({ s: 1, th: threshold50, p: 4 });
           expect(traceContext.sampled).to.be.true;
           expect(traceContext.renderTraceState()).to.equal(`in=${span.t};${span.s};pr:4;ty:1,ot=th:8`);
@@ -487,7 +514,7 @@ describe('tracing/cls', () => {
           const span = cls.startSpan({ ...entrySpanAttributes(unsampledTraceId), w3cTraceContext: traceContext });
 
           expect(span.constructor.name).to.equal('InstanaUnsampledSpan');
-          expect(span.isIgnored).to.be.true;
+          expect(span.isUnsampled).to.be.true;
           expect(span.shouldSuppressDownstream).to.be.true;
           expect(span.t).to.equal(unsampledTraceId);
           expect(span.sm).to.not.exist;
@@ -537,7 +564,7 @@ describe('tracing/cls', () => {
             kind: constants.ENTRY,
             traceId: unsampledTraceId
           });
-          expect(span.isIgnored).to.be.false;
+          expect(span.isUnsampled).to.be.false;
           expect(span.sm).to.not.exist;
         });
       });
@@ -548,18 +575,18 @@ describe('tracing/cls', () => {
           const entry = cls.startSpan(entrySpanAttributes(sampledTraceId));
           const child = cls.startSpan({ spanName: 'node.http.server', kind: constants.ENTRY });
           expect(child.t).to.equal(entry.t);
-          expect(child.isIgnored).to.be.false;
+          expect(child.isUnsampled).to.be.false;
         });
       });
 
       it('must read the sampling configuration for every decision', () => {
         configureSampling(undefined);
         cls.ns.run(() => {
-          expect(cls.startSpan(entrySpanAttributes(unsampledTraceId)).isIgnored).to.be.false;
+          expect(cls.startSpan(entrySpanAttributes(unsampledTraceId)).isUnsampled).to.be.false;
         });
         configureSampling(rateConfig50());
         cls.ns.run(() => {
-          expect(cls.startSpan(entrySpanAttributes(unsampledTraceId)).isIgnored).to.be.true;
+          expect(cls.startSpan(entrySpanAttributes(unsampledTraceId)).isUnsampled).to.be.true;
         });
       });
     });
