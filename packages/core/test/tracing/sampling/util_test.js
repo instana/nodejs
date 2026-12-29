@@ -40,6 +40,19 @@ describe('tracing/sampling/util', () => {
     });
   });
 
+  describe('parseOtelThreshold', () => {
+    it('must right-pad a threshold with removed trailing zeros to 14 digits', () => {
+      expect(samplingUtil.parseOtelThreshold('8')).to.equal(threshold50);
+      expect(samplingUtil.parseOtelThreshold('c')).to.equal(threshold25);
+      expect(samplingUtil.parseOtelThreshold('e666')).to.equal('64851394829484032');
+    });
+
+    it('must keep the leading zeros and parse a threshold with all 14 digits', () => {
+      expect(samplingUtil.parseOtelThreshold('028f')).to.equal('720180116193280');
+      expect(samplingUtil.parseOtelThreshold('e6666666666666')).to.equal(threshold10);
+    });
+  });
+
   describe('formatOtelThreshold', () => {
     it('must strip trailing zeros like OpenTelemetry', () => {
       expect(samplingUtil.formatOtelThreshold(threshold50, 4)).to.equal('8');

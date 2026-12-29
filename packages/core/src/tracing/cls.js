@@ -460,7 +460,7 @@ function startSpan(spanAttributes = {}) {
  * @returns {InstanaSpan | undefined} the unsampled span if the trace has been dropped
  */
 function handleSampling(span, parentSpan, w3cTraceContext) {
-  const decision = sampling.evaluate(span, parentSpan);
+  const decision = sampling.evaluate(span, parentSpan, w3cTraceContext);
   if (!decision) {
     return undefined;
   }
@@ -472,7 +472,9 @@ function handleSampling(span, parentSpan, w3cTraceContext) {
   span.sm = decision.sm;
   if (w3cTraceContext) {
     w3cTraceContext.setInstanaSampling(decision.precision, decision.type);
-    w3cTraceContext.setOtelThreshold(decision.thresholdHex);
+    if (decision.thresholdHex) {
+      w3cTraceContext.setOtelThreshold(decision.thresholdHex);
+    }
   }
   return undefined;
 }
