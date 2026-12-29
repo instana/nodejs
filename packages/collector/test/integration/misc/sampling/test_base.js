@@ -164,6 +164,51 @@ module.exports = function () {
     );
 
     registerSuite(
+      // No local sampling config: the decision comes only from the incoming tracestate.
+      { title: 'a trace from OpenTelemetry without sampling configured', env: {} },
+      getControls => {
+        const traceId = '0af7651916cd43dd8448eb211c80319c';
+        const parentId = 'b7ad6b7169203331';
+
+        async function getContinuedEntrySpans() {
+          const spans = await agentControls.getSpans();
+          return spans.filter(span => span.n === 'node.http.server' && span.k === constants.ENTRY && span.p === parentId);
+        }
+
+        it('must respect an upstream sampled decision: span.sm from ot, pr:4;ty:1 added, ot forwarded unchanged', async () => {
+          const propagated = await getControls().sendRequest({
+            method: 'GET',
+            path: '/downstream',
+            headers: { traceparent: `00-${traceId}-${parentId}-01`, tracestate: 'ot=th:8,rojo=00f067aa0ba902b7' }
+          });
+          expect(propagated['x-instana-l']).to.equal('1');
+          expect(propagated.traceparent).to.match(/^00-0af7651916cd43dd8448eb211c80319c-[0-9a-f]{16}-0[13]$/);
+          expect(propagated.tracestate).to.match(/^in=[0-9a-f]+;[0-9a-f]{16};pr:4;ty:1,ot=th:8,rojo=00f067aa0ba902b7$/);
+
+          await retry(async () => {
+            const spans = await getContinuedEntrySpans();
+            expect(spans).to.have.lengthOf(1);
+            expect(spans[0].sm).to.deep.equal({ s: 1, th: THRESHOLD_50, p: 4 });
+          });
+        });
+
+        it('must respect an upstream unsampled decision: no span, ot forwarded unchanged', async () => {
+          const propagated = await getControls().sendRequest({
+            method: 'GET',
+            path: '/downstream',
+            headers: { traceparent: `00-${traceId}-${parentId}-00`, tracestate: 'ot=th:8,rojo=00f067aa0ba902b7' }
+          });
+          expect(propagated['x-instana-l']).to.equal('0');
+          expect(propagated.traceparent).to.match(/-0[02]$/);
+          expect(propagated.tracestate).to.include('ot=th:8');
+
+          await delay(config.getTestTimeout() / 10);
+          expect(await getContinuedEntrySpans()).to.have.lengthOf(0);
+        });
+      }
+    );
+
+    registerSuite(
       { title: 'with a sampling rate of 100%', env: { INSTANA_TEST_SAMPLING_RATE: '100' } },
       getControls => {
         registerDistributionTest(getControls, entrySpanCount => expect(entrySpanCount).to.equal(REQUESTS));
