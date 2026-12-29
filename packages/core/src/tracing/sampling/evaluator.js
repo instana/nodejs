@@ -56,6 +56,13 @@ exports.activate = function activate(_config) {
  * span that continues a trace from another service respects the upstream decision (it only gets a SamplingDecision to
  * report the sampling details, and is always sampled, since spans for unsampled traces are never started).
  *
+ * Use cases:
+ * - We start the trace (no span.p): we decide. This is the only case that can return "unsampled".
+ * - Upstream did not sample (X-INSTANA-L: 0 or traceparent flag 00): the request is suppressed before startSpan, so
+ *   we never get here.
+ * - Upstream sampled and sent th (tracestate): we return a sampled decision, only to report and forward the details.
+ * - Upstream sampled without th: nothing to report, we return null.
+ *
  * @param {import('../../core').InstanaBaseSpan} span
  * @param {import('../../core').InstanaBaseSpan} [parentSpan]
  * @param {import('../w3c_trace_context/W3cTraceContext')} [w3cTraceContext] the incoming W3C trace context
@@ -69,10 +76,7 @@ exports.evaluate = function evaluate(span, parentSpan, w3cTraceContext) {
 };
 
 /**
- * The upstream service has sampled the trace. The threshold (th) comes from the ot key-value pair, without it (the
- * upstream tracer does not do sampling with a threshold) there is nothing to report. The precision (pr) and type (ty)
- * come from the in key-value pair, a trace that did not start at an Instana tracer has none, then the defaults apply.
- *
+ * The upstream service has sampled the trace. An unsampled trace will be suppressed at instrumentation itself.
  * @param {import('../w3c_trace_context/W3cTraceContext')} [w3cTraceContext]
  * @returns {SamplingDecision | null}
  */

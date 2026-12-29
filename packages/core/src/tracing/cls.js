@@ -423,6 +423,7 @@ function startSpan(spanAttributes = {}) {
   }
 
   // If the trace was dropped by sampling, we do not process the span further and return the unsampled span instead.
+  // This only happens for our own decision. An upstream decision to not sample never reaches startSpan.
   const unsampledSpan = handleSampling(span, parentSpan, w3cTraceContext);
   if (unsampledSpan) {
     return unsampledSpan;
@@ -465,10 +466,13 @@ function handleSampling(span, parentSpan, w3cTraceContext) {
     return undefined;
   }
 
+  // Unsampled: only possible for our own decision. We have to suppress the trace ourselves, because nothing upstream
+  // has done it. (For an upstream "don't sample", the incoming headers already suppressed the request.)
   if (!decision.sampled) {
     return dropUnsampledTrace(span, w3cTraceContext);
   }
 
+  // Sampled (our own decision, or the upstream one we continue): trace as usual, just record the sampling details.
   span.sm = decision.sm;
   if (w3cTraceContext) {
     w3cTraceContext.setInstanaSampling(decision.precision, decision.type);
@@ -483,6 +487,10 @@ function handleSampling(span, parentSpan, w3cTraceContext) {
  * Drops a trace that has not been selected by sampling: the span is not transmitted and the decision is propagated
  * downstream (X-INSTANA-L: 0 and traceparent flag 00). The trace context only keeps the foreign tracestate entries,
  * because there is no Instana span the in key-value pair could point to and downstream services will not create spans.
+ *
+ * Only used for our own decision. The unsampled span is needed because nothing upstream suppressed the request: it
+ * keeps the trace ID available (`instana.currentSpan()`) and suppresses all exit calls. For an upstream decision to not
+ * sample, no unsampled span is created, the incoming headers already suppress the request.
  *
  * @param {InstanaSpan} span
  * @param {import('./w3c_trace_context/W3cTraceContext')} [w3cTraceContext]
