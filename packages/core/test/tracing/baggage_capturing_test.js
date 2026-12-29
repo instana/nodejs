@@ -177,7 +177,7 @@ describe('baggage capturing', () => {
     let cls;
 
     beforeEach(() => {
-      cls = proxyquire('../../src/tracing/cls', {});
+      cls = proxyquire('../../src/tracing/cls', { './sampling': { evaluate: () => null } });
       cls.init({
         logger: createFakeLogger(),
         tracing: { captureW3cBaggage: ['userId', 'isPremium'] }
