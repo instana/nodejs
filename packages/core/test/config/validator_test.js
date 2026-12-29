@@ -840,14 +840,7 @@ describe('config.validator', () => {
     });
 
     it('should reject values above 2^56 and negative values', () => {
-      [
-        '72057594037927937',
-        72057594037927937n,
-        -1,
-        '-1',
-        -1n,
-        Number.MAX_SAFE_INTEGER * 100
-      ].forEach(value => {
+      ['72057594037927937', 72057594037927937n, -1, '-1', -1n, Number.MAX_SAFE_INTEGER * 100].forEach(value => {
         expect(validator.samplingThresholdValidator(value), String(value)).to.be.undefined;
       });
     });
