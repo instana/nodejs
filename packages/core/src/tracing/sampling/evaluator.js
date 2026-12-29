@@ -64,15 +64,14 @@ exports.activate = function activate(_config) {
  * - Upstream sampled without th: nothing to report, we return null.
  *
  * @param {import('../../core').InstanaBaseSpan} span
- * @param {import('../../core').InstanaBaseSpan} [parentSpan]
  * @param {import('../w3c_trace_context/W3cTraceContext')} [w3cTraceContext] the incoming W3C trace context
  * @returns {SamplingDecision | null}
  */
-exports.evaluate = function evaluate(span, parentSpan, w3cTraceContext) {
-  if (span.k === ENTRY && span.n === HTTP_SERVER_SPAN_NAME && !parentSpan) {
-    return span.p ? continueTrace(w3cTraceContext) : decideForNewTrace(span.t);
+exports.evaluate = function evaluate(span, w3cTraceContext) {
+  if (span.k !== ENTRY || span.n !== HTTP_SERVER_SPAN_NAME) {
+    return null;
   }
-  return null;
+  return span.p ? continueTrace(w3cTraceContext) : decideForNewTrace(span.t);
 };
 
 /**

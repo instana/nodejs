@@ -424,7 +424,7 @@ function startSpan(spanAttributes = {}) {
 
   // If the trace was dropped by sampling, we do not process the span further and return the unsampled span instead.
   // This only happens for our own decision. An upstream decision to not sample never reaches startSpan.
-  const unsampledSpan = handleSampling(span, parentSpan, w3cTraceContext);
+  const unsampledSpan = handleSampling(span, w3cTraceContext);
   if (unsampledSpan) {
     return unsampledSpan;
   }
@@ -456,12 +456,11 @@ function startSpan(spanAttributes = {}) {
  * returned. Nothing happens either if the span is not subject to sampling.
  *
  * @param {InstanaSpan} span
- * @param {import('../core').InstanaBaseSpan | undefined} parentSpan
  * @param {import('./w3c_trace_context/W3cTraceContext')} [w3cTraceContext]
  * @returns {InstanaSpan | undefined} the unsampled span if the trace has been dropped
  */
-function handleSampling(span, parentSpan, w3cTraceContext) {
-  const decision = sampling.evaluate(span, parentSpan, w3cTraceContext);
+function handleSampling(span, w3cTraceContext) {
+  const decision = sampling.evaluate(span, w3cTraceContext);
   if (!decision) {
     return undefined;
   }
