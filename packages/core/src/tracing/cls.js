@@ -465,8 +465,12 @@ function handleSampling(span, w3cTraceContext) {
     return undefined;
   }
 
-  // Unsampled: only possible for our own decision. We have to suppress the trace ourselves, because nothing upstream
-  // has done it. (For an upstream "don't sample", the incoming headers already suppressed the request.)
+  // When do we create an unsampled span?
+  // - We start the trace and decide not to sample it: yes. Nothing has suppressed the request yet, so the unsampled
+  //   span keeps the trace ID available, suppresses all exit calls and propagates the decision downstream.
+  // - Upstream decided not to sample: no. The request is already suppressed before startSpan, so we never get here.
+  // - Upstream sampled the trace: no, even if our own rate would have dropped it. Upstream wins, the span is traced
+  //   and only the sampling details are recorded below.
   if (!decision.sampled) {
     return dropUnsampledTrace(span, w3cTraceContext);
   }
