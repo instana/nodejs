@@ -715,7 +715,7 @@ function tracingLevel() {
 /*
  * Determine if tracing is suppressed (via tracing level) for this request.
  */
-function tracingSuppressed() {
+function tracingSuppressedOrUnsampled() {
   const tl = tracingLevel();
   return typeof tl === 'string' && tl.indexOf('0') === 0;
 }
@@ -846,7 +846,7 @@ function skipExitTracing(options) {
     }
   }
 
-  const suppressed = tracingSuppressed();
+  const suppressed = tracingSuppressedOrUnsampled();
   const isParentSpanAnExitSpan = isExitSpan(parentSpan);
 
   // CASE: first ask for suppressed, because if we skip the entry span, we won't have a parentSpan
@@ -925,7 +925,7 @@ module.exports = {
   isTracing,
   setTracingLevel,
   tracingLevel,
-  tracingSuppressed,
+  tracingSuppressedOrUnsampled,
   getAsyncContext,
   enterAsyncContext,
   leaveAsyncContext,

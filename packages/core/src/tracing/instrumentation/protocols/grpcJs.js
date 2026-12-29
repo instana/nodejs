@@ -316,7 +316,7 @@ function createInstrumentedServerHandler(name, type, originalHandler) {
         cls.setTracingLevel('0');
       }
 
-      if (!isActive || cls.tracingSuppressed()) {
+      if (!isActive || cls.tracingSuppressedOrUnsampled()) {
         return originalHandler.apply(originalThis, originalArgs);
       }
 

@@ -52,7 +52,7 @@ function instrumentExecute(executeModule) {
 
 function shimExecuteFunction(originalFunction) {
   return function instrumentedExecute() {
-    if (!isActive || cls.tracingSuppressed()) {
+    if (!isActive || cls.tracingSuppressedOrUnsampled()) {
       // If this GraphQL query has been triggered by an HTTP request and it had X-INSTANA-L: 0, we have already set the
       // tracing level in the current cls context.
       return originalFunction.apply(this, arguments);
@@ -332,7 +332,7 @@ function instrumentApolloGatewayExecuteQueryPlan(apolloGatewayExecuteQueryPlanMo
 
 function shimApolloGatewayExecuteQueryPlanFunction(originalFunction) {
   return function instrumentedExecuteQueryPlan() {
-    if (!isActive || cls.tracingSuppressed()) {
+    if (!isActive || cls.tracingSuppressedOrUnsampled()) {
       return originalFunction.apply(this, arguments);
     }
 

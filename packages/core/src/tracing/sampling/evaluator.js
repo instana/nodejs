@@ -80,7 +80,8 @@ exports.evaluate = function evaluate(span, w3cTraceContext) {
  * @returns {SamplingDecision | null}
  */
 function continueTrace(w3cTraceContext) {
-  // NOTE: There is no Instana headers for threshold etc. We only use W3C headers and thats why we only have to check Otel here.
+  // NOTE: There is no Instana headers for threshold etc.
+  // We only use W3C headers and thats why we only have to check Otel here.
   const thresholdHex = w3cTraceContext && w3cTraceContext.getOtelThreshold();
   if (!w3cTraceContext || !thresholdHex) {
     return null;

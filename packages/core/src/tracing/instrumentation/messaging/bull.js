@@ -60,7 +60,7 @@ function shimJobCreate(originalJobCreate) {
       /**
        * Repeatable jobs work in a different way than regular ones.
        * One single job is created with the repeat options, but the upcoming repetitions will lose the supression,
-       * making cls.tracingSuppressed() to return false.
+       * making cls.tracingSuppressedOrUnsampled() to return false.
        * But repeated jobs have the instana header X_INSTANA_L properly set, which is why we include this check here.
        */
       if (skipTracingResult.suppressed || repeatableJobIsSuppressed) {

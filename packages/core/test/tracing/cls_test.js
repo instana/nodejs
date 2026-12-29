@@ -133,89 +133,89 @@ describe('tracing/cls', () => {
   it('must pass trace suppression configuration across spans', () => {
     cls.ns.run(() => {
       cls.setTracingLevel('0');
-      expect(cls.tracingSuppressed()).to.equal(true);
+      expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
       cls.startSpan({
         spanName: 'Antonio-Andolini',
         kind: constants.ENTRY
       });
-      expect(cls.tracingSuppressed()).to.equal(true);
+      expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
 
       cls.startSpan({
         spanName: 'Vito-Corleone',
         kind: constants.EXIT
       });
-      expect(cls.tracingSuppressed()).to.equal(true);
+      expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
 
       cls.startSpan({
         spanName: 'Michael-Corleone',
         kind: constants.EXIT
       });
-      expect(cls.tracingSuppressed()).to.equal(true);
+      expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
 
       cls.ns.run(() => {
         cls.setTracingLevel('1');
-        expect(cls.tracingSuppressed()).to.equal(false);
+        expect(cls.tracingSuppressedOrUnsampled()).to.equal(false);
 
         cls.startSpan({
           spanName: 'Antonio-Andolini',
           kind: constants.EXIT
         });
-        expect(cls.tracingSuppressed()).to.equal(false);
+        expect(cls.tracingSuppressedOrUnsampled()).to.equal(false);
 
         cls.startSpan({
           spanName: 'Vito-Corleone',
           kind: constants.EXIT
         });
-        expect(cls.tracingSuppressed()).to.equal(false);
+        expect(cls.tracingSuppressedOrUnsampled()).to.equal(false);
 
         cls.startSpan({
           spanName: 'Michael-Corleone',
           kind: constants.EXIT
         });
-        expect(cls.tracingSuppressed()).to.equal(false);
+        expect(cls.tracingSuppressedOrUnsampled()).to.equal(false);
 
         cls.ns.run(() => {
           cls.setTracingLevel('0');
-          expect(cls.tracingSuppressed()).to.equal(true);
+          expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
 
           cls.startSpan({
             spanName: 'Antonio-Andolini',
             kind: constants.EXIT
           });
-          expect(cls.tracingSuppressed()).to.equal(true);
+          expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
 
           cls.startSpan({
             spanName: 'Vito-Corleone',
             kind: constants.EXIT
           });
-          expect(cls.tracingSuppressed()).to.equal(true);
+          expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
 
           cls.startSpan({
             spanName: 'Michael-Corleone',
             kind: constants.EXIT
           });
-          expect(cls.tracingSuppressed()).to.equal(true);
+          expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
 
           cls.ns.run(() => {
-            expect(cls.tracingSuppressed()).to.equal(true);
+            expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
 
             cls.startSpan({
               spanName: 'Antonio-Andolini',
               kind: constants.EXIT
             });
-            expect(cls.tracingSuppressed()).to.equal(true);
+            expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
 
             cls.startSpan({
               spanName: 'Vito-Corleone',
               kind: constants.EXIT
             });
-            expect(cls.tracingSuppressed()).to.equal(true);
+            expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
 
             cls.startSpan({
               spanName: 'Michael-Corleone',
               kind: constants.EXIT
             });
-            expect(cls.tracingSuppressed()).to.equal(true);
+            expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
           });
         });
       });
@@ -525,7 +525,7 @@ describe('tracing/cls', () => {
           expect(span.sm).to.not.exist;
           expect(cls.getCurrentSpan()).to.equal(span);
           expect(cls.tracingLevel()).to.equal('0');
-          expect(cls.tracingSuppressed()).to.be.true;
+          expect(cls.tracingSuppressedOrUnsampled()).to.be.true;
 
           const unsampledTraceContext = cls.getW3cTraceContext();
           expect(unsampledTraceContext.sampled).to.be.false;
