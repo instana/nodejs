@@ -432,7 +432,8 @@ function startSpan(spanAttributes = {}) {
   }
 
   // If the trace was dropped by sampling, we do not process the span further and return the unsampled span instead.
-  const unsampledSpan = handleSampling(span, parentSpan, w3cTraceContext);
+  // This only happens for our own decision. An upstream decision to not sample never reaches startSpan.
+  const unsampledSpan = handleSampling(span, w3cTraceContext);
   if (unsampledSpan) {
     return unsampledSpan;
   }
@@ -464,24 +465,32 @@ function startSpan(spanAttributes = {}) {
  * returned. Nothing happens either if the span is not subject to sampling.
  *
  * @param {InstanaSpan} span
- * @param {import('../core').InstanaBaseSpan | undefined} parentSpan
  * @param {import('./w3c_trace_context/W3cTraceContext')} [w3cTraceContext]
  * @returns {InstanaSpan | undefined} the unsampled span if the trace has been dropped
  */
-function handleSampling(span, parentSpan, w3cTraceContext) {
-  const decision = sampling.evaluate(span, parentSpan);
+function handleSampling(span, w3cTraceContext) {
+  const decision = sampling.evaluate(span, w3cTraceContext);
   if (!decision) {
     return undefined;
   }
 
+  // When do we create an unsampled span?
+  // - We start the trace and decide not to sample it: yes. Nothing has suppressed the request yet, so the unsampled
+  //   span keeps the trace ID available, suppresses all exit calls and propagates the decision downstream.
+  // - Upstream decided not to sample: no. The request is already suppressed before startSpan, so we never get here.
+  // - Upstream sampled the trace: no, even if our own rate would have dropped it. Upstream wins, the span is traced
+  //   and only the sampling details are recorded below.
   if (!decision.sampled) {
     return dropUnsampledTrace(span, w3cTraceContext);
   }
 
+  // Sampled (our own decision, or the upstream one we continue): trace as usual, just record the sampling details.
   span.sm = decision.sm;
   if (w3cTraceContext) {
     w3cTraceContext.setInstanaSampling(decision.precision, decision.type);
-    w3cTraceContext.setOtelThreshold(decision.thresholdHex);
+    if (decision.thresholdHex) {
+      w3cTraceContext.setOtelThreshold(decision.thresholdHex);
+    }
   }
   return undefined;
 }
@@ -490,6 +499,10 @@ function handleSampling(span, parentSpan, w3cTraceContext) {
  * Drops a trace that has not been selected by sampling: the span is not transmitted and the decision is propagated
  * downstream (X-INSTANA-L: 0 and traceparent flag 00). The trace context only keeps the foreign tracestate entries,
  * because there is no Instana span the in key-value pair could point to and downstream services will not create spans.
+ *
+ * Only used for our own decision. The unsampled span is needed because nothing upstream suppressed the request: it
+ * keeps the trace ID available (`instana.currentSpan()`) and suppresses all exit calls. For an upstream decision to not
+ * sample, no unsampled span is created, the incoming headers already suppress the request.
  *
  * @param {InstanaSpan} span
  * @param {import('./w3c_trace_context/W3cTraceContext')} [w3cTraceContext]
@@ -715,7 +728,7 @@ function tracingLevel() {
 /*
  * Determine if tracing is suppressed (via tracing level) for this request.
  */
-function tracingSuppressed() {
+function tracingSuppressedOrUnsampled() {
   const tl = tracingLevel();
   return typeof tl === 'string' && tl.indexOf('0') === 0;
 }
@@ -846,7 +859,7 @@ function skipExitTracing(options) {
     }
   }
 
-  const suppressed = tracingSuppressed();
+  const suppressed = tracingSuppressedOrUnsampled();
   const isParentSpanAnExitSpan = isExitSpan(parentSpan);
 
   // CASE: first ask for suppressed, because if we skip the entry span, we won't have a parentSpan
@@ -925,7 +938,7 @@ module.exports = {
   isTracing,
   setTracingLevel,
   tracingLevel,
-  tracingSuppressed,
+  tracingSuppressedOrUnsampled,
   getAsyncContext,
   enterAsyncContext,
   leaveAsyncContext,

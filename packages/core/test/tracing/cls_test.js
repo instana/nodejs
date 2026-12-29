@@ -133,89 +133,89 @@ describe('tracing/cls', () => {
   it('must pass trace suppression configuration across spans', () => {
     cls.ns.run(() => {
       cls.setTracingLevel('0');
-      expect(cls.tracingSuppressed()).to.equal(true);
+      expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
       cls.startSpan({
         spanName: 'Antonio-Andolini',
         kind: constants.ENTRY
       });
-      expect(cls.tracingSuppressed()).to.equal(true);
+      expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
 
       cls.startSpan({
         spanName: 'Vito-Corleone',
         kind: constants.EXIT
       });
-      expect(cls.tracingSuppressed()).to.equal(true);
+      expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
 
       cls.startSpan({
         spanName: 'Michael-Corleone',
         kind: constants.EXIT
       });
-      expect(cls.tracingSuppressed()).to.equal(true);
+      expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
 
       cls.ns.run(() => {
         cls.setTracingLevel('1');
-        expect(cls.tracingSuppressed()).to.equal(false);
+        expect(cls.tracingSuppressedOrUnsampled()).to.equal(false);
 
         cls.startSpan({
           spanName: 'Antonio-Andolini',
           kind: constants.EXIT
         });
-        expect(cls.tracingSuppressed()).to.equal(false);
+        expect(cls.tracingSuppressedOrUnsampled()).to.equal(false);
 
         cls.startSpan({
           spanName: 'Vito-Corleone',
           kind: constants.EXIT
         });
-        expect(cls.tracingSuppressed()).to.equal(false);
+        expect(cls.tracingSuppressedOrUnsampled()).to.equal(false);
 
         cls.startSpan({
           spanName: 'Michael-Corleone',
           kind: constants.EXIT
         });
-        expect(cls.tracingSuppressed()).to.equal(false);
+        expect(cls.tracingSuppressedOrUnsampled()).to.equal(false);
 
         cls.ns.run(() => {
           cls.setTracingLevel('0');
-          expect(cls.tracingSuppressed()).to.equal(true);
+          expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
 
           cls.startSpan({
             spanName: 'Antonio-Andolini',
             kind: constants.EXIT
           });
-          expect(cls.tracingSuppressed()).to.equal(true);
+          expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
 
           cls.startSpan({
             spanName: 'Vito-Corleone',
             kind: constants.EXIT
           });
-          expect(cls.tracingSuppressed()).to.equal(true);
+          expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
 
           cls.startSpan({
             spanName: 'Michael-Corleone',
             kind: constants.EXIT
           });
-          expect(cls.tracingSuppressed()).to.equal(true);
+          expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
 
           cls.ns.run(() => {
-            expect(cls.tracingSuppressed()).to.equal(true);
+            expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
 
             cls.startSpan({
               spanName: 'Antonio-Andolini',
               kind: constants.EXIT
             });
-            expect(cls.tracingSuppressed()).to.equal(true);
+            expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
 
             cls.startSpan({
               spanName: 'Vito-Corleone',
               kind: constants.EXIT
             });
-            expect(cls.tracingSuppressed()).to.equal(true);
+            expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
 
             cls.startSpan({
               spanName: 'Michael-Corleone',
               kind: constants.EXIT
             });
-            expect(cls.tracingSuppressed()).to.equal(true);
+            expect(cls.tracingSuppressedOrUnsampled()).to.equal(true);
           });
         });
       });
@@ -525,7 +525,7 @@ describe('tracing/cls', () => {
           expect(span.sm).to.not.exist;
           expect(cls.getCurrentSpan()).to.equal(span);
           expect(cls.tracingLevel()).to.equal('0');
-          expect(cls.tracingSuppressed()).to.be.true;
+          expect(cls.tracingSuppressedOrUnsampled()).to.be.true;
 
           const unsampledTraceContext = cls.getW3cTraceContext();
           expect(unsampledTraceContext.sampled).to.be.false;
@@ -592,6 +592,57 @@ describe('tracing/cls', () => {
         configureSampling(rateConfig50());
         cls.ns.run(() => {
           expect(cls.startSpan(entrySpanAttributes(unsampledTraceId)).isUnsampled).to.be.true;
+        });
+      });
+    });
+
+    describe('a trace that continues from another service', () => {
+      const incomingAttributes = traceId => ({
+        ...entrySpanAttributes(traceId),
+        parentSpanId: 'b7ad6b7169203331'
+      });
+
+      it('OpenTelemetry sampled: must set span.sm and pr:4;ty:1, and forward ot unchanged (no local decision)', () => {
+        configureSampling({ rate: 10, type: 1, threshold: '64851834634135142', precision: 14 });
+        cls.ns.run(() => {
+          // rv of the trace ID would be dropped by the local 10% config, but upstream has decided
+          const traceContext = w3c.parse(
+            `00-0000000000000000${unsampledTraceId}-b7ad6b7169203331-01`,
+            'ot=th:8;rv:1234567890abcd,rojo=00f067aa0ba902b7'
+          );
+          const span = cls.startSpan({ ...incomingAttributes(unsampledTraceId), w3cTraceContext: traceContext });
+          expect(span.isUnsampled).to.be.false;
+          expect(span.sm).to.deep.equal({ s: 1, th: threshold50, p: 4 });
+          expect(traceContext.renderTraceState()).to.equal(
+            `in=${span.t};${span.s};pr:4;ty:1,ot=th:8;rv:1234567890abcd,rojo=00f067aa0ba902b7`
+          );
+        });
+      });
+
+      it('Instana: must reuse pr and ty from the in key-value pair and forward ot unchanged', () => {
+        configureSampling(rateConfig50());
+        cls.ns.run(() => {
+          const traceContext = w3c.parse(
+            `00-0000000000000000${sampledTraceId}-b7ad6b7169203331-01`,
+            `in=${sampledTraceId};b7ad6b7169203331;pr:14;ty:2,ot=th:e666`
+          );
+          const span = cls.startSpan({ ...incomingAttributes(sampledTraceId), w3cTraceContext: traceContext });
+          expect(span.sm).to.deep.equal({ s: 2, th: '64851394829484032', p: 14 });
+          expect(traceContext.renderTraceState()).to.equal(`in=${span.t};${span.s};pr:14;ty:2,ot=th:e666`);
+        });
+      });
+
+      it('must not set span.sm and pr/ty when upstream has no ot threshold', () => {
+        configureSampling(rateConfig50());
+        cls.ns.run(() => {
+          const traceContext = w3c.parse(
+            `00-0000000000000000${unsampledTraceId}-b7ad6b7169203331-01`,
+            'rojo=00f067aa0ba902b7'
+          );
+          const span = cls.startSpan({ ...incomingAttributes(unsampledTraceId), w3cTraceContext: traceContext });
+          expect(span.isUnsampled).to.be.false;
+          expect(span.sm).to.not.exist;
+          expect(traceContext.renderTraceState()).to.equal(`in=${span.t};${span.s},rojo=00f067aa0ba902b7`);
         });
       });
     });

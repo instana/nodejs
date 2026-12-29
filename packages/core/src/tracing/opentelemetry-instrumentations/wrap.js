@@ -100,7 +100,7 @@ module.exports.init = (_config, cls) => {
       tags: { ...otelSpan.attributes },
       instrumentation,
       operation: instrumentation.name,
-      isSuppressed: cls.tracingSuppressed()
+      isSuppressed: cls.tracingSuppressedOrUnsampled()
     };
 
     // NOTE: 'service.name' is "unknown" - probably because we don't setup otel completely.

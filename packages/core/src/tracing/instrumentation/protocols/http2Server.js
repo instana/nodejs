@@ -99,7 +99,7 @@ function shimEmit(realEmit) {
         cls.setBaggage(w3cBaggage);
       }
 
-      if (cls.tracingSuppressed()) {
+      if (cls.tracingSuppressedOrUnsampled()) {
         // We still need to forward X-INSTANA-L and the W3C trace context; this happens in exit instrumentations
         // (like httpClient.js).
         return realEmit.apply(originalThis, originalArgs);
