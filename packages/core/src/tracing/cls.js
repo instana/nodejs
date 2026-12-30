@@ -471,15 +471,16 @@ function startSpan(spanAttributes = {}) {
  */
 function handleSampling(span, parentSpan, w3cTraceContext) {
   if (!sampling.isDecisionSpan(span)) {
-    if (!parentSpan) {
+    let sourceSpan = parentSpan;
+    if (!sourceSpan) {
       // A deferred exit span has no active parent span, only the reduced span of its already finished parent span.
       // See comment in packages/core/src/tracing/clsHooked/unset.js#storeReducedSpan.
       const reducedSpan = getReducedSpan();
       if (reducedSpan && span.p && reducedSpan.s === span.p) {
-        parentSpan = reducedSpan;
+        sourceSpan = reducedSpan;
       }
     }
-    span.sm = parentSpan && parentSpan.sm;
+    span.sm = sourceSpan && sourceSpan.sm;
     return undefined;
   }
 
