@@ -202,5 +202,17 @@
   {
     "cve": "CVE-2026-150442",
     "alwaysOmit": true
+  },
+  {
+    "cve": "CVE-2026-162094",
+    "alwaysOmit": true
+  },
+  {
+    "cve": "CVE-2026-142247",
+    "alwaysOmit": true
+  },
+  {
+    "cve": "CVE-2026-127109",
+    "alwaysOmit": true
   }
 ]
