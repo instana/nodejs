@@ -31,6 +31,6 @@ Follow our [Breaking Changes documentation](https://www.ibm.com/docs/en/instana-
 
 ## SDK
 
-Follow our [SDK documention](https://www.ibm.com/docs/en/instana-observability/current?topic=nodejs-instana-api) for more information.
+Follow our [SDK documentation](https://www.ibm.com/docs/en/instana-observability/current?topic=nodejs-instana-api) for more information.
 
 
