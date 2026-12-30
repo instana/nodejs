@@ -715,6 +715,8 @@ module.exports = function () {
       );
     });
 
+    // TODO: disable-w3c-sampled-flag-inheritance is not implemented yet. These tests are part of the sampling
+    // examples, but they are skipped until the feature is implemented.
     describe.skip('Scenario 13: disable-w3c-sampled-flag-inheritance', () => {
       registerSuite(
         {
