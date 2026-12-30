@@ -64,6 +64,8 @@ export interface InstanaBaseSpan {
   };
   /** GraphQL destination */
   gqd?: any;
+  /** sampling metadata */
+  sm?: { s: number; th: string; p: number };
   /** function to transmit logs */
   transmit?: () => void;
   /** function to freeze path template */

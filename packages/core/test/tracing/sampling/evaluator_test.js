@@ -38,12 +38,9 @@ describe('tracing/sampling/evaluator', () => {
       expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId))).to.be.null;
     });
 
-    it('must sample every trace for a rate of 100% (threshold 0) and describe it', () => {
+    it('must not decide and not describe anything for a rate of 100% (threshold 0)', () => {
       samplingEvaluator.init(configWithSampling({ rate: 100, type: 1, threshold: '0', precision: 4 }));
-      const decision = samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId));
-      expect(decision.sampled).to.be.true;
-      expect(decision.sm).to.deep.equal({ s: 1, th: '0', p: 4 });
-      expect(decision.thresholdHex).to.equal('0');
+      expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId))).to.be.null;
     });
 
     it('must sample a trace with rv >= threshold', () => {
@@ -89,7 +86,7 @@ describe('tracing/sampling/evaluator', () => {
       expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId)).sampled).to.be.false;
 
       config.tracing.sampling = { rate: 100, type: 1, threshold: '0', precision: 4 };
-      expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId)).sampled).to.be.true;
+      expect(samplingEvaluator.evaluate(httpEntrySpan(unsampledTraceId))).to.be.null;
     });
   });
 
@@ -108,9 +105,10 @@ describe('tracing/sampling/evaluator', () => {
       expect(samplingEvaluator.evaluate(span, w3cContext({}))).to.be.null;
     });
 
-    it('must not decide for other spans than HTTP server entry spans', () => {
-      expect(samplingEvaluator.evaluate({ ...httpEntrySpan(unsampledTraceId), n: 'kafka' })).to.be.null;
-      expect(samplingEvaluator.evaluate({ ...httpEntrySpan(unsampledTraceId), k: EXIT })).to.be.null;
+    it('must only decide for HTTP server entry spans', () => {
+      expect(samplingEvaluator.shouldEvaluate(httpEntrySpan(unsampledTraceId))).to.be.true;
+      expect(samplingEvaluator.shouldEvaluate({ ...httpEntrySpan(unsampledTraceId), n: 'kafka' })).to.be.false;
+      expect(samplingEvaluator.shouldEvaluate({ ...httpEntrySpan(unsampledTraceId), k: EXIT })).to.be.false;
     });
   });
 

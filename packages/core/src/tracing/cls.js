@@ -433,7 +433,7 @@ function startSpan(spanAttributes = {}) {
 
   // If the trace was dropped by sampling, we do not process the span further and return the unsampled span instead.
   // This only happens for our own decision. An upstream decision to not sample never reaches startSpan.
-  const unsampledSpan = handleSampling(span, w3cTraceContext);
+  const unsampledSpan = handleSampling(span, parentSpan, w3cTraceContext);
   if (unsampledSpan) {
     return unsampledSpan;
   }
@@ -462,13 +462,19 @@ function startSpan(spanAttributes = {}) {
  * Applies head-based sampling to a span that is about to start. If the trace is not selected, it is dropped and the
  * unsampled span is returned. If it is selected, the sampling decision is recorded for the backend (span.sm) and for
  * downstream tracers (pr and ty in the in key-value pair, th in the ot key-value pair of tracestate), and nothing is
- * returned. Nothing happens either if the span is not subject to sampling.
+ * returned. Every span that does not make a decision reports the same sampling details (span.sm) as its parent span.
  *
  * @param {InstanaSpan} span
+ * @param {import('../core').InstanaBaseSpan | undefined} parentSpan
  * @param {import('./w3c_trace_context/W3cTraceContext')} [w3cTraceContext]
  * @returns {InstanaSpan | undefined} the unsampled span if the trace has been dropped
  */
-function handleSampling(span, w3cTraceContext) {
+function handleSampling(span, parentSpan, w3cTraceContext) {
+  if (!sampling.shouldEvaluate(span)) {
+    span.sm = parentSpan && parentSpan.sm;
+    return undefined;
+  }
+
   const decision = sampling.evaluate(span, w3cTraceContext);
   if (!decision) {
     return undefined;
