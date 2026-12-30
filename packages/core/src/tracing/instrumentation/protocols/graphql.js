@@ -200,8 +200,7 @@ function traceSubscriptionUpdate(
       const span = cls.startSpan({
         spanName: 'graphql.client',
         kind: constants.EXIT,
-        traceId: parentSpan.t,
-        parentSpanId: parentSpan.s
+        parentSpan
       });
       span.ts = Date.now();
       span.stack = tracingUtil.getStackTrace(stackTraceRef);
