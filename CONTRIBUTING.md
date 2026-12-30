@@ -210,7 +210,7 @@ There is only one single package-lock.json file when using **npm workspaces**.
 
 We are currently using **lockfileVersion 3**.
 
-If you need to recreate the package lock file, please us `npm i --lockfile-version 3`.
+If you need to recreate the package lock file, please use `npm i --lockfile-version 3`.
 
 Refs:
     - https://docs.npmjs.com/cli/v9/configuring-npm/package-lock-json#lockfileversion
