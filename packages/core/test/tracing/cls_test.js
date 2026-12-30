@@ -458,6 +458,140 @@ describe('tracing/cls', () => {
     afterEach(() => {
       configureSampling(undefined);
     });
+      describe('outgoing trace context of an exit span', () => {
+        const tracingHeaders = require('../../src/tracing/tracingHeaders');
+
+        function startExitSpan(entrySpan) {
+          return cls.startSpan({
+            spanName: 'node.http.client',
+            kind: constants.EXIT,
+            traceId: entrySpan.t,
+            parentSpanId: entrySpan.s
+          });
+        }
+
+        function outgoingHeaders() {
+          const headers = {};
+          tracingHeaders.addW3cHeaders(
+            (k, v) => {
+              headers[k] = v;
+            },
+            cls.getW3cTraceContext(),
+            cls
+          );
+          return headers;
+        }
+
+        it('must carry pr, ty and th for a trace that has been started and sampled by this tracer', () => {
+          configureSampling(rateConfig50());
+          cls.ns.run(() => {
+            const entrySpan = cls.startSpan({
+              ...entrySpanAttributes(sampledTraceId),
+              w3cTraceContext: w3c.create(sampledTraceId, '0000000000000000', true)
+            });
+            cls.ns.run(() => {
+              const exitSpan = startExitSpan(entrySpan);
+              const headers = outgoingHeaders();
+              expect(headers.tracestate).to.equal(`in=${exitSpan.t};${exitSpan.s};pr:4;ty:1,ot=th:8`);
+              expect(headers.traceparent.split('-')[2]).to.equal(exitSpan.s);
+            });
+          });
+        });
+
+        it('must carry pr, ty, th and the foreign entries for a trace that continues from OpenTelemetry', () => {
+          configureSampling(rateConfig50());
+          cls.ns.run(() => {
+            const traceContext = w3c.parse(
+              '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01',
+              'ot=rv:2a3b4c5d6e7f8a;th:8,rojo=00f067aa0ba902b7'
+            );
+            const entrySpan = cls.startSpan({
+              ...entrySpanAttributes('0af7651916cd43dd'),
+              parentSpanId: 'b7ad6b7169203331',
+              w3cTraceContext: traceContext
+            });
+            cls.ns.run(() => {
+              const exitSpan = startExitSpan(entrySpan);
+              expect(outgoingHeaders().tracestate).to.equal(
+                `in=${exitSpan.t};${exitSpan.s};pr:4;ty:1,ot=rv:2a3b4c5d6e7f8a;th:8,rojo=00f067aa0ba902b7`
+              );
+            });
+          });
+        });
+      });
+
+    describe('a span with a parent span', () => {
+      it('must report the span.sm of the parent span', () => {
+        configureSampling(rateConfig50());
+        cls.ns.run(() => {
+          const entrySpan = cls.startSpan({
+            ...entrySpanAttributes(sampledTraceId),
+            w3cTraceContext: w3c.create(sampledTraceId, '0000000000000000', true)
+          });
+          const exitSpan = cls.startSpan({
+            spanName: 'node.http.client',
+            kind: constants.EXIT,
+            traceId: entrySpan.t,
+            parentSpanId: entrySpan.s
+          });
+          expect(exitSpan.sm).to.deep.equal({ s: 1, th: threshold50, p: 4 });
+        });
+      });
+
+      it('must report the span.sm of the reduced parent span for a deferred exit span', () => {
+        configureSampling(rateConfig50());
+        cls.ns.run(() => {
+          const entrySpan = cls.startSpan({
+            ...entrySpanAttributes(sampledTraceId),
+            w3cTraceContext: w3c.create(sampledTraceId, '0000000000000000', true)
+          });
+          // the entry span has finished, only its reduced span is left
+          entrySpan.cleanup();
+          expect(cls.getCurrentSpan()).to.not.exist;
+
+          const exitSpan = cls.startSpan({
+            spanName: 'node.http.client',
+            kind: constants.EXIT,
+            traceId: entrySpan.t,
+            parentSpanId: entrySpan.s
+          });
+          expect(exitSpan.sm).to.deep.equal({ s: 1, th: threshold50, p: 4 });
+        });
+      });
+
+      it('must not take span.sm from a reduced span that is not the parent span', () => {
+        configureSampling(rateConfig50());
+        cls.ns.run(() => {
+          const entrySpan = cls.startSpan({
+            ...entrySpanAttributes(sampledTraceId),
+            w3cTraceContext: w3c.create(sampledTraceId, '0000000000000000', true)
+          });
+          entrySpan.cleanup();
+
+          const exitSpan = cls.startSpan({
+            spanName: 'node.http.client',
+            kind: constants.EXIT,
+            traceId: 'bbbbbbbbbbbbbbbb',
+            parentSpanId: 'cccccccccccccccc'
+          });
+          expect(exitSpan.sm).to.not.exist;
+        });
+      });
+
+      it('must not report span.sm if the parent span has none', () => {
+        configureSampling(undefined);
+        cls.ns.run(() => {
+          const entrySpan = cls.startSpan(entrySpanAttributes(sampledTraceId));
+          const exitSpan = cls.startSpan({
+            spanName: 'node.http.client',
+            kind: constants.EXIT,
+            traceId: entrySpan.t,
+            parentSpanId: entrySpan.s
+          });
+          expect(exitSpan.sm).to.not.exist;
+        });
+      });
+    });
 
     describe('a new trace that starts at this tracer', () => {
       it('must not touch spans and the trace context when sampling is not configured', () => {

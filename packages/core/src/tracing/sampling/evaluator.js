@@ -51,11 +51,19 @@ exports.activate = function activate(_config) {
  */
 
 /**
- * Makes the sampling decision for a span that is about to start. Only an HTTP server entry span makes a decision, all
- * other spans follow the decision of their trace. An entry span that starts a new trace is decided locally, an entry
- * span that continues a trace from another service respects the upstream decision (it only gets a SamplingDecision to
- * report the sampling details, and is always sampled, since spans for unsampled traces are never started). Every other
- * span with a parent span reports the same sampling details (span.sm) as its parent span.
+ * Only an HTTP server entry span makes a sampling decision, all other spans follow the decision of their trace.
+ * @param {import('../../core').InstanaBaseSpan} span
+ * @returns {boolean}
+ */
+exports.isDecisionSpan = function isDecisionSpan(span) {
+  return span.k === ENTRY && span.n === HTTP_SERVER_SPAN_NAME;
+};
+
+/**
+ * Makes the sampling decision for an HTTP server entry span that is about to start (see isDecisionSpan). An entry span
+ * that starts a new trace is decided locally, an entry span that continues a trace from another service respects the
+ * upstream decision (it only gets a SamplingDecision to report the sampling details, and is always sampled, since
+ * spans for unsampled traces are never started).
  *
  * Use cases:
  * - We start the trace (no span.p): we decide. This is the only case that can return "unsampled".
@@ -65,19 +73,11 @@ exports.activate = function activate(_config) {
  * - Upstream sampled without th: nothing to report, we return null.
  *
  * @param {import('../../core').InstanaBaseSpan} span
- * @param {import('../../core').InstanaBaseSpan | undefined} parentSpan
  * @param {import('../w3c_trace_context/W3cTraceContext')} [w3cTraceContext] the incoming W3C trace context
  * @returns {SamplingDecision | null}
  */
-exports.evaluate = function evaluate(span, parentSpan, w3cTraceContext) {
-  if (span.k === ENTRY && span.n === HTTP_SERVER_SPAN_NAME) {
-    return span.p ? continueTrace(w3cTraceContext) : decideForNewTrace(span.t);
-  }
-  const parentSm = parentSpan && parentSpan.sm;
-  if (parentSm) {
-    return { sampled: true, sm: parentSm, precision: parentSm.p, type: parentSm.s };
-  }
-  return null;
+exports.evaluate = function evaluate(span, w3cTraceContext) {
+  return span.p ? continueTrace(w3cTraceContext) : decideForNewTrace(span.t);
 };
 
 /**

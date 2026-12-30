@@ -20,4 +20,5 @@ exports.activate = function activate(config) {
   evaluator.activate(config);
 };
 
+exports.isDecisionSpan = evaluator.isDecisionSpan;
 exports.evaluate = evaluator.evaluate;

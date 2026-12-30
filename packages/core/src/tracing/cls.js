@@ -462,7 +462,7 @@ function startSpan(spanAttributes = {}) {
  * Applies head-based sampling to a span that is about to start. If the trace is not selected, it is dropped and the
  * unsampled span is returned. If it is selected, the sampling decision is recorded for the backend (span.sm) and for
  * downstream tracers (pr and ty in the in key-value pair, th in the ot key-value pair of tracestate), and nothing is
- * returned. Nothing happens either if the span is not subject to sampling.
+ * returned. Every span that does not make a decision reports the same sampling details (span.sm) as its parent span.
  *
  * @param {InstanaSpan} span
  * @param {import('../core').InstanaBaseSpan | undefined} parentSpan
@@ -470,7 +470,20 @@ function startSpan(spanAttributes = {}) {
  * @returns {InstanaSpan | undefined} the unsampled span if the trace has been dropped
  */
 function handleSampling(span, parentSpan, w3cTraceContext) {
-  const decision = sampling.evaluate(span, parentSpan, w3cTraceContext);
+  if (!sampling.isDecisionSpan(span)) {
+    if (!parentSpan) {
+      // A deferred exit span has no active parent span, only the reduced span of its already finished parent span.
+      // See comment in packages/core/src/tracing/clsHooked/unset.js#storeReducedSpan.
+      const reducedSpan = getReducedSpan();
+      if (reducedSpan && span.p && reducedSpan.s === span.p) {
+        parentSpan = reducedSpan;
+      }
+    }
+    span.sm = parentSpan && parentSpan.sm;
+    return undefined;
+  }
+
+  const decision = sampling.evaluate(span, w3cTraceContext);
   if (!decision) {
     return undefined;
   }
