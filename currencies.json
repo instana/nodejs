@@ -1482,7 +1482,7 @@
     "core": false,
     "versions": [
       {
-        "v": "26.1.0"
+        "v": "26.2.0"
       }
     ],
     "group": "databases"
