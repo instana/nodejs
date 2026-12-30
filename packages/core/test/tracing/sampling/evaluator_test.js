@@ -106,9 +106,9 @@ describe('tracing/sampling/evaluator', () => {
     });
 
     it('must only decide for HTTP server entry spans', () => {
-      expect(samplingEvaluator.isDecisionSpan(httpEntrySpan(unsampledTraceId))).to.be.true;
-      expect(samplingEvaluator.isDecisionSpan({ ...httpEntrySpan(unsampledTraceId), n: 'kafka' })).to.be.false;
-      expect(samplingEvaluator.isDecisionSpan({ ...httpEntrySpan(unsampledTraceId), k: EXIT })).to.be.false;
+      expect(samplingEvaluator.shouldEvaluate(httpEntrySpan(unsampledTraceId))).to.be.true;
+      expect(samplingEvaluator.shouldEvaluate({ ...httpEntrySpan(unsampledTraceId), n: 'kafka' })).to.be.false;
+      expect(samplingEvaluator.shouldEvaluate({ ...httpEntrySpan(unsampledTraceId), k: EXIT })).to.be.false;
     });
   });
 

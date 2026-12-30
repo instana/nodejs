@@ -470,7 +470,7 @@ function startSpan(spanAttributes = {}) {
  * @returns {InstanaSpan | undefined} the unsampled span if the trace has been dropped
  */
 function handleSampling(span, parentSpan, w3cTraceContext) {
-  if (!sampling.isDecisionSpan(span)) {
+  if (!sampling.shouldEvaluate(span)) {
     let sourceSpan = parentSpan;
     if (!sourceSpan) {
       // A deferred exit span has no active parent span, only the reduced span of its already finished parent span.

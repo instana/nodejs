@@ -55,15 +55,15 @@ exports.activate = function activate(_config) {
  * @param {import('../../core').InstanaBaseSpan} span
  * @returns {boolean}
  */
-exports.isDecisionSpan = function isDecisionSpan(span) {
+exports.shouldEvaluate = function shouldEvaluate(span) {
   return span.k === ENTRY && span.n === HTTP_SERVER_SPAN_NAME;
 };
 
 /**
- * Makes the sampling decision for an HTTP server entry span that is about to start (see isDecisionSpan). An entry span
- * that starts a new trace is decided locally, an entry span that continues a trace from another service respects the
- * upstream decision (it only gets a SamplingDecision to report the sampling details, and is always sampled, since
- * spans for unsampled traces are never started).
+ * Makes the sampling decision for an HTTP server entry span that is about to start (see shouldEvaluate). An
+ * entry span that starts a new trace is decided locally, an entry span that continues a trace from another service
+ * respects the upstream decision (it only gets a SamplingDecision to report the sampling details, and is always
+ * sampled, since spans for unsampled traces are never started).
  *
  * Use cases:
  * - We start the trace (no span.p): we decide. This is the only case that can return "unsampled".
