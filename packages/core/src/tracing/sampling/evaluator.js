@@ -51,10 +51,19 @@ exports.activate = function activate(_config) {
  */
 
 /**
- * Makes the sampling decision for a span that is about to start. Only an HTTP server entry span gets a decision, all
- * other spans follow the decision of their trace. An entry span that starts a new trace is decided locally, an entry
- * span that continues a trace from another service respects the upstream decision (it only gets a SamplingDecision to
- * report the sampling details, and is always sampled, since spans for unsampled traces are never started).
+ * Only an HTTP server entry span makes a sampling decision, all other spans follow the decision of their trace.
+ * @param {import('../../core').InstanaBaseSpan} span
+ * @returns {boolean}
+ */
+exports.shouldEvaluate = function shouldEvaluate(span) {
+  return span.k === ENTRY && span.n === HTTP_SERVER_SPAN_NAME;
+};
+
+/**
+ * Makes the sampling decision for an HTTP server entry span that is about to start (see shouldEvaluate). An
+ * entry span that starts a new trace is decided locally, an entry span that continues a trace from another service
+ * respects the upstream decision (it only gets a SamplingDecision to report the sampling details, and is always
+ * sampled, since spans for unsampled traces are never started).
  *
  * Use cases:
  * - We start the trace (no span.p): we decide. This is the only case that can return "unsampled".
@@ -68,9 +77,6 @@ exports.activate = function activate(_config) {
  * @returns {SamplingDecision | null}
  */
 exports.evaluate = function evaluate(span, w3cTraceContext) {
-  if (span.k !== ENTRY || span.n !== HTTP_SERVER_SPAN_NAME) {
-    return null;
-  }
   return span.p ? continueTrace(w3cTraceContext) : decideForNewTrace(span.t);
 };
 
@@ -108,6 +114,10 @@ function decideForNewTrace(traceId) {
     return null;
   }
   const threshold = /** @type {string} */ (sampling.threshold);
+  // A threshold of 0 (a rate of 100%) samples every trace, there is nothing to decide and nothing to describe.
+  if (BigInt(threshold) === BigInt(0)) {
+    return null;
+  }
   const randomValue = samplingUtil.extractRandomnessValue(traceId);
   if (!samplingUtil.shouldSample(randomValue, threshold)) {
     if (logger && typeof logger.trace === 'function') {

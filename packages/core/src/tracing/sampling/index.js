@@ -20,4 +20,5 @@ exports.activate = function activate(config) {
   evaluator.activate(config);
 };
 
+exports.shouldEvaluate = evaluator.shouldEvaluate;
 exports.evaluate = evaluator.evaluate;
