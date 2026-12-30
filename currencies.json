@@ -1518,7 +1518,7 @@
     "group": "messaging",
     "versions": [
       {
-        "v": "2.21.0",
+        "v": "2.24.0",
         "esmOnly": true,
         "node": ">=22"
       }
