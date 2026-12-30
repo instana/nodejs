@@ -302,13 +302,22 @@ class InstanaIgnoredSpan extends InstanaSpan {
  * @param {number} [spanAttributes.kind]
  * @param {string} [spanAttributes.traceId]
  * @param {string} [spanAttributes.parentSpanId]
+ * @param {import('../core').InstanaBaseSpan} [spanAttributes.parentSpan]
  * @param {import('./w3c_trace_context/W3cTraceContext')} [spanAttributes.w3cTraceContext]
  * @param {Object} [spanAttributes.spanData]
  * @returns {InstanaSpan}
  */
 
 function startSpan(spanAttributes = {}) {
-  let { spanName, kind, traceId, parentSpanId, w3cTraceContext, spanData } = spanAttributes;
+  let {
+    spanName,
+    kind,
+    traceId: traceIdFromHeader,
+    parentSpanId: parentSpanIdFromHeader,
+    parentSpan,
+    w3cTraceContext,
+    spanData
+  } = spanAttributes;
 
   tracingMetrics.incrementOpened();
   if (!kind || (kind !== ENTRY && kind !== EXIT && kind !== INTERMEDIATE)) {
@@ -319,7 +328,7 @@ function startSpan(spanAttributes = {}) {
   const span = new InstanaSpan(spanName, spanData);
   span.k = kind;
 
-  const parentSpan = getCurrentSpan();
+  const parentSpanFromCLS = parentSpan || getCurrentSpan();
   const parentW3cTraceContext = getW3cTraceContext();
 
   if (serviceName != null) {
@@ -327,20 +336,20 @@ function startSpan(spanAttributes = {}) {
   }
 
   // If the client code has specified a trace ID/parent ID, use the provided IDs.
-  if (traceId) {
+  if (traceIdFromHeader) {
     // The incoming trace ID/span ID from an upstream tracer could be shorter than the standard length. We normalize
     // both IDs here by left-padding with 0 characters.
 
     // Maintenance note (128-bit-trace-ids): When we switch to 128 bit trace IDs, we need to left-pad the trace ID to 32
     // characters instead of 16.
-    span.t = leftPad(traceId, 16);
-    if (parentSpanId) {
-      span.p = leftPad(parentSpanId, 16);
+    span.t = leftPad(traceIdFromHeader, 16);
+    if (parentSpanIdFromHeader) {
+      span.p = leftPad(parentSpanIdFromHeader, 16);
     }
-  } else if (parentSpan) {
-    // Otherwise, use the currently active span (if any) as parent.
-    span.t = parentSpan.t;
-    span.p = parentSpan.s;
+  } else if (parentSpanFromCLS) {
+    // Otherwise, use the passed or currently active span (if any) as parent.
+    span.t = parentSpanFromCLS.t;
+    span.p = parentSpanFromCLS.s;
   } else {
     // If no IDs have been provided, we start a new trace by generating a new trace ID. We do not set a parent ID in
     // this case.
