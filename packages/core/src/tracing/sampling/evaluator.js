@@ -114,6 +114,10 @@ function decideForNewTrace(traceId) {
     return null;
   }
   const threshold = /** @type {string} */ (sampling.threshold);
+  // A threshold of 0 (a rate of 100%) samples every trace, there is nothing to decide and nothing to describe.
+  if (BigInt(threshold) === BigInt(0)) {
+    return null;
+  }
   const randomValue = samplingUtil.extractRandomnessValue(traceId);
   if (!samplingUtil.shouldSample(randomValue, threshold)) {
     if (logger && typeof logger.trace === 'function') {

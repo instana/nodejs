@@ -471,14 +471,14 @@ describe('tracing/cls', () => {
         });
       });
 
-      it('must sample every trace and describe it for a rate of 100% (threshold 0)', () => {
+      it('must sample every trace and not describe it for a rate of 100% (threshold 0)', () => {
         configureSampling({ rate: 100, type: 1, threshold: '0', precision: 4 });
         cls.ns.run(() => {
           const traceContext = w3c.create(unsampledTraceId, '0000000000000000', true);
           const span = cls.startSpan({ ...entrySpanAttributes(unsampledTraceId), w3cTraceContext: traceContext });
           expect(span.isUnsampled).to.be.false;
-          expect(span.sm).to.deep.equal({ s: 1, th: '0', p: 4 });
-          expect(traceContext.renderTraceState()).to.equal(`in=${span.t};${span.s};pr:4;ty:1,ot=th:0`);
+          expect(span.sm).to.not.exist;
+          expect(traceContext.renderTraceState()).to.equal(`in=${span.t};${span.s}`);
         });
       });
 
