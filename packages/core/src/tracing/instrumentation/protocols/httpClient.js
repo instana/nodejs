@@ -203,8 +203,7 @@ function instrument(coreModule, forceHttps) {
       const span = cls.startSpan({
         spanName: 'node.http.client',
         kind: constants.EXIT,
-        traceId: parentSpan?.t,
-        parentSpanId: parentSpan?.s
+        parentSpan
       });
 
       // startSpan updates the W3C trace context and writes it back to CLS, so we have to refetch the updated context

@@ -302,6 +302,7 @@ class InstanaIgnoredSpan extends InstanaSpan {
  * @param {number} [spanAttributes.kind]
  * @param {string} [spanAttributes.traceId]
  * @param {string} [spanAttributes.parentSpanId]
+ * @param {import('../core').InstanaBaseSpan} [spanAttributes.parentSpan]
  * @param {import('./w3c_trace_context/W3cTraceContext')} [spanAttributes.w3cTraceContext]
  * @param {Object} [spanAttributes.spanData]
  * @returns {InstanaSpan}
@@ -319,7 +320,7 @@ function startSpan(spanAttributes = {}) {
   const span = new InstanaSpan(spanName, spanData);
   span.k = kind;
 
-  const parentSpan = getCurrentSpan();
+  const parentSpan = spanAttributes.parentSpan || getCurrentSpan();
   const parentW3cTraceContext = getW3cTraceContext();
 
   if (serviceName != null) {
