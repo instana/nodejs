@@ -39,7 +39,7 @@ if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
   exit 1
 fi
 
-TEMP_BRANCH="sps-test-pr-${PR_NUMBER}"
+TEMP_BRANCH="test-sps-pr-${PR_NUMBER}"
 
 # Check if inside Git worktree
 if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then

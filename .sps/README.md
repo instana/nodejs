@@ -12,6 +12,7 @@ Quick-reference guide for working with the IBM SPS CI pipelines in this repo.
   - [Generate pipeline configs](#generate-pipeline-configs)
   - [Create triggers](#create-triggers)
   - [Run pipelines](#run-pipelines)
+  - [Run contribution PRs](#run-contribution-prs)
   - [Stop pipelines](#stop-pipelines)
   - [Remove triggers](#remove-triggers)
   - [Close compliance issues](#close-compliance-issues)
@@ -30,13 +31,14 @@ independent and parallel.
 | `.sps/pr/` | SCM | `pull_request` — test groups |
 | `.sps/main/` | SCM | `push` to `main` |
 | `.sps/manual/` | Manual | on demand |
+| `.sps/contribution/` | Manual | fork PRs (includes security checks) |
 | `.sps/dependencies/` | Timer + Manual | daily bot runs |
 
 > **Security checks** (`detect-secrets`, `compliance-checks`) run **once** — only in the
 > root `pipeline-config.yaml`. All test-group configs disable those steps to avoid
 > redundant scanning.
 
-All YAML files under `pr/`, `main/`, and `manual/` are **generated** — do not edit them by hand.
+All YAML files under `pr/`, `main/`, `manual/`, and `contribution/` are **generated** — do not edit them by hand.
 Run the [generator](#generate-pipeline-configs) whenever you add a package, change a `.needs` file,
 or modify the generator itself.
 
@@ -202,6 +204,7 @@ Registers triggers in the IBM Cloud Toolchain. Existing triggers are skipped (id
 | `pr` | SCM `pull_request` |
 | `main` | SCM `push` to `main` |
 | `manual` | Manual on-demand |
+| `contribution` | Manual for fork PRs |
 | `dependencies` | Timer + Manual (bots) |
 
 ---
@@ -242,6 +245,23 @@ Registers triggers in the IBM Cloud Toolchain. Existing triggers are skipped (id
 
 # Dry run
 .sps/scripts/run-pipeline.sh --branch main --release --dry-run
+```
+
+---
+
+### Run contribution PRs
+
+Fetches a pull request from a fork, pushes it to a temporary branch in the main repo (`test-sps-pr-<pr-number>`), and triggers the contribution SPS pipelines against it (includes security checks).
+
+```bash
+# Run all tests for PR #1234
+.sps/scripts/run-contribution-pr.sh 1234
+```
+Once the pipeline run completes, clean up the temporary branch:
+
+```bash
+git push origin --delete test-sps-pr-1234
+git branch -D test-sps-pr-1234
 ```
 
 ---
