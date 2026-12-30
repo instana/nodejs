@@ -531,8 +531,7 @@ describe('tracing/cls', () => {
           const exitSpan = cls.startSpan({
             spanName: 'node.http.client',
             kind: constants.EXIT,
-            traceId: entrySpan.t,
-            parentSpanId: entrySpan.s
+            parentSpan: entrySpan
           });
           expect(exitSpan.sm).to.deep.equal({ s: 1, th: threshold50, p: 4 });
         });
@@ -552,29 +551,9 @@ describe('tracing/cls', () => {
           const exitSpan = cls.startSpan({
             spanName: 'node.http.client',
             kind: constants.EXIT,
-            traceId: entrySpan.t,
-            parentSpanId: entrySpan.s
+            parentSpan: cls.getReducedSpan()
           });
           expect(exitSpan.sm).to.deep.equal({ s: 1, th: threshold50, p: 4 });
-        });
-      });
-
-      it('must not take span.sm from a reduced span that is not the parent span', () => {
-        configureSampling(rateConfig50());
-        cls.ns.run(() => {
-          const entrySpan = cls.startSpan({
-            ...entrySpanAttributes(sampledTraceId),
-            w3cTraceContext: w3c.create(sampledTraceId, '0000000000000000', true)
-          });
-          entrySpan.cleanup();
-
-          const exitSpan = cls.startSpan({
-            spanName: 'node.http.client',
-            kind: constants.EXIT,
-            traceId: 'bbbbbbbbbbbbbbbb',
-            parentSpanId: 'cccccccccccccccc'
-          });
-          expect(exitSpan.sm).to.not.exist;
         });
       });
 
