@@ -105,12 +105,27 @@ describe('tracing/sampling/evaluator', () => {
     it('must not decide for an HTTP entry span with a parent ID without an ot threshold upstream', () => {
       const span = { ...httpEntrySpan(unsampledTraceId), p: 'bbbbbbbbbbbbbbbb' };
       expect(samplingEvaluator.evaluate(span)).to.be.null;
-      expect(samplingEvaluator.evaluate(span, w3cContext({}))).to.be.null;
+      expect(samplingEvaluator.evaluate(span, undefined, w3cContext({}))).to.be.null;
     });
 
-    it('must not decide for other spans than HTTP server entry spans', () => {
+    it('must not decide for other spans than HTTP server entry spans without a parent span', () => {
       expect(samplingEvaluator.evaluate({ ...httpEntrySpan(unsampledTraceId), n: 'kafka' })).to.be.null;
       expect(samplingEvaluator.evaluate({ ...httpEntrySpan(unsampledTraceId), k: EXIT })).to.be.null;
+    });
+
+    it('must not report span.sm for a span whose parent span has no span.sm', () => {
+      const exitSpan = { ...httpEntrySpan(unsampledTraceId), k: EXIT };
+      expect(samplingEvaluator.evaluate(exitSpan, { sm: undefined })).to.be.null;
+    });
+
+    it('must report the span.sm of the parent span for a span with a parent span', () => {
+      const exitSpan = { ...httpEntrySpan(unsampledTraceId), k: EXIT };
+      const sm = { s: 1, th: threshold50, p: 4 };
+      const decision = samplingEvaluator.evaluate(exitSpan, { sm });
+      expect(decision.sampled).to.be.true;
+      expect(decision.sm).to.deep.equal(sm);
+      expect(decision.precision).to.equal(4);
+      expect(decision.type).to.equal(1);
     });
   });
 
@@ -122,7 +137,7 @@ describe('tracing/sampling/evaluator', () => {
     });
 
     it('must report th from ot and the defaults pr:4;ty:1 for a trace from OpenTelemetry', () => {
-      const decision = samplingEvaluator.evaluate(continuingSpan, w3cContext({ th: '8' }));
+      const decision = samplingEvaluator.evaluate(continuingSpan, undefined, w3cContext({ th: '8' }));
       expect(decision.sampled).to.be.true;
       expect(decision.sm).to.deep.equal({ s: 1, th: threshold50, p: 4 });
       expect(decision.precision).to.equal(4);
@@ -132,7 +147,11 @@ describe('tracing/sampling/evaluator', () => {
     });
 
     it('must take pr and ty from the in key-value pair of a trace from Instana', () => {
-      const decision = samplingEvaluator.evaluate(continuingSpan, w3cContext({ th: 'e666', pr: 14, ty: 2 }));
+      const decision = samplingEvaluator.evaluate(
+        continuingSpan,
+        undefined,
+        w3cContext({ th: 'e666', pr: 14, ty: 2 })
+      );
       // e666 is right-padded with zeros to 14 digits: 0xe6660000000000
       expect(decision.sm).to.deep.equal({ s: 2, th: '64851394829484032', p: 14 });
       expect(decision.precision).to.equal(14);

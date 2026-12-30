@@ -10,13 +10,22 @@ process.on('SIGTERM', () => {
   process.exit(0);
 });
 
-const samplingRate = process.env.INSTANA_TEST_SAMPLING_RATE
-  ? parseInt(process.env.INSTANA_TEST_SAMPLING_RATE, 10)
-  : undefined;
+// Either a rate (INSTANA_TEST_SAMPLING_RATE) or a threshold with a precision (INSTANA_TEST_SAMPLING_THRESHOLD and
+// INSTANA_TEST_SAMPLING_PRECISION, that is how the Trace Volume Manager configures sampling) is configured in code.
+const sampling = {};
+if (process.env.INSTANA_TEST_SAMPLING_RATE) {
+  sampling.rate = parseInt(process.env.INSTANA_TEST_SAMPLING_RATE, 10);
+}
+if (process.env.INSTANA_TEST_SAMPLING_THRESHOLD) {
+  sampling.threshold = process.env.INSTANA_TEST_SAMPLING_THRESHOLD;
+}
+if (process.env.INSTANA_TEST_SAMPLING_PRECISION) {
+  sampling.precision = parseInt(process.env.INSTANA_TEST_SAMPLING_PRECISION, 10);
+}
 
 require('@instana/collector')({
   tracing: {
-    sampling: samplingRate !== undefined ? { rate: samplingRate } : undefined
+    sampling: Object.keys(sampling).length > 0 ? sampling : undefined
   }
 });
 
@@ -31,6 +40,7 @@ const downstreamServer = http.createServer((req, res) => {
     JSON.stringify({
       'x-instana-l': req.headers['x-instana-l'],
       'x-instana-t': req.headers['x-instana-t'],
+      'x-instana-s': req.headers['x-instana-s'],
       traceparent: req.headers.traceparent,
       tracestate: req.headers.tracestate
     })
