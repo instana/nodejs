@@ -70,6 +70,6 @@
   "optionalDependencies": {
     "event-loop-stats": "1.4.1",
     "gcstats.js": "1.0.0",
-    "tar": "^8.1.5"
+    "tar": "^8.2.3"
   }
 }
