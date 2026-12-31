@@ -221,7 +221,7 @@ module.exports = function () {
               expect(spans).to.have.lengthOf(1);
               return spans[0];
             });
-            expect(span.sm).to.deep.equal({ s: 1, th: THRESHOLD_25, p: 4 });
+            expect(span.sm).to.deep.equal({ s: 1, th: Number(THRESHOLD_25), p: 4 });
           });
         }
       );
@@ -245,7 +245,7 @@ module.exports = function () {
               expect(spans).to.have.lengthOf(1);
               return spans[0];
             });
-            expect(span.sm).to.deep.equal({ s: 1, th: THRESHOLD_25, p: 14 });
+            expect(span.sm).to.deep.equal({ s: 1, th: Number(THRESHOLD_25), p: 14 });
           });
         }
       );
@@ -266,7 +266,7 @@ module.exports = function () {
           expect(propagated.tracestate).to.match(/^in=[0-9a-f]+;[0-9a-f]{16};pr:4;ty:1,ot=th:8,rojo=00f067aa0ba902b7$/);
 
           const span = await expectContinuedEntrySpan(parentId);
-          expect(span.sm).to.deep.equal({ s: 1, th: THRESHOLD_50, p: 4 });
+          expect(span.sm).to.deep.equal({ s: 1, th: Number(THRESHOLD_50), p: 4 });
         });
 
         it('case A: OpenTelemetry starts a sampled trace with rv', () =>
@@ -275,7 +275,7 @@ module.exports = function () {
             parentId: '8b1c2d3e4f5a6b7c',
             tracestate: 'ot=rv:c7e9f1a3b5d7e9;th:8',
             expectedTracestate: (t, s) => `in=${t};${s};pr:4;ty:1,ot=rv:c7e9f1a3b5d7e9;th:8`,
-            expectedSm: { s: 1, th: THRESHOLD_50, p: 4 }
+            expectedSm: { s: 1, th: Number(THRESHOLD_50), p: 4 }
           }));
 
         it('case B: OpenTelemetry starts a sampled trace without rv', () =>
@@ -285,7 +285,7 @@ module.exports = function () {
             tracestate: 'ot=th:8',
             // rv must not be generated
             expectedTracestate: (t, s) => `in=${t};${s};pr:4;ty:1,ot=th:8`,
-            expectedSm: { s: 1, th: THRESHOLD_50, p: 4 }
+            expectedSm: { s: 1, th: Number(THRESHOLD_50), p: 4 }
           }));
       });
     });
@@ -311,7 +311,7 @@ module.exports = function () {
           });
 
           const span = await expectContinuedEntrySpan(parentId);
-          expect(span.sm).to.deep.equal({ s: 1, th: THRESHOLD_50, p: 14 });
+          expect(span.sm).to.deep.equal({ s: 1, th: Number(THRESHOLD_50), p: 14 });
         });
       });
     });
@@ -324,7 +324,7 @@ module.exports = function () {
             parentId: '4d5e6f7a8b9c0d1e',
             tracestate: 'ot=rv:d9f1a3b5c7e9f1;th:8',
             expectedTracestate: (t, s) => `in=${t};${s};pr:4;ty:1,ot=rv:d9f1a3b5c7e9f1;th:8`,
-            expectedSm: { s: 1, th: THRESHOLD_50, p: 4 }
+            expectedSm: { s: 1, th: Number(THRESHOLD_50), p: 4 }
           }));
       });
     });
@@ -346,10 +346,10 @@ module.exports = function () {
             tracestate: tracestate(parentId)
           });
           expectTraced(propagatedByB, { traceId, w3cTraceId, flags: '01', tracestate });
-          expect((await expectContinuedEntrySpan(parentId)).sm).to.deep.equal({ s: 1, th: THRESHOLD_50, p: 14 });
+          expect((await expectContinuedEntrySpan(parentId)).sm).to.deep.equal({ s: 1, th: Number(THRESHOLD_50), p: 14 });
           expect((await expectExitSpan(propagatedByB['x-instana-s'])).sm).to.deep.equal({
             s: 1,
-            th: THRESHOLD_50,
+            th: Number(THRESHOLD_50),
             p: 14
           });
 
@@ -363,7 +363,7 @@ module.exports = function () {
             tracestate: propagatedByB.tracestate
           });
           expectTraced(propagatedByC, { traceId, w3cTraceId, flags: '01', tracestate });
-          expect((await expectContinuedEntrySpan(exitSpanIdOfB)).sm).to.deep.equal({ s: 1, th: THRESHOLD_50, p: 14 });
+          expect((await expectContinuedEntrySpan(exitSpanIdOfB)).sm).to.deep.equal({ s: 1, th: Number(THRESHOLD_50), p: 14 });
         });
       });
     });
@@ -403,7 +403,7 @@ module.exports = function () {
           await delay(config.getTestTimeout() / 10);
           const spans = await getEntrySpans();
           expect(spans).to.have.lengthOf(sampled);
-          spans.forEach(span => expect(span.sm).to.deep.equal({ s: 1, th: THRESHOLD_50, p: 4 }));
+          spans.forEach(span => expect(span.sm).to.deep.equal({ s: 1, th: Number(THRESHOLD_50), p: 4 }));
         });
       }
 
@@ -511,7 +511,7 @@ module.exports = function () {
             });
 
             const span = await expectContinuedEntrySpan(parentId);
-            expect(span.sm).to.deep.equal({ s: 1, th: THRESHOLD_50, p: 4 });
+            expect(span.sm).to.deep.equal({ s: 1, th: Number(THRESHOLD_50), p: 4 });
           });
 
           it('case A (unsampled): must respect the unsampled decision of OpenTelemetry, the local rate is not applied', async () => {
@@ -572,7 +572,7 @@ module.exports = function () {
           });
 
           const span = await expectContinuedEntrySpan(traceId);
-          expect(span.sm).to.deep.equal({ s: 1, th: THRESHOLD_50, p: 14 });
+          expect(span.sm).to.deep.equal({ s: 1, th: Number(THRESHOLD_50), p: 14 });
         });
 
         it('case C: without X-INSTANA-L the sampled flag of traceparent is used', () =>
@@ -581,7 +581,7 @@ module.exports = function () {
             parentId: '5e6f7a8b9c0d1e2f',
             tracestate: 'ot=th:c',
             expectedTracestate: (t, s) => `in=${t};${s};pr:4;ty:1,ot=th:c`,
-            expectedSm: { s: 1, th: THRESHOLD_25, p: 4 }
+            expectedSm: { s: 1, th: Number(THRESHOLD_25), p: 4 }
           }));
       });
     });
@@ -611,7 +611,7 @@ module.exports = function () {
             parentId: '0c1d2e3f4a5b6c7d',
             tracestate: 'in=0c1d2e3f4a5b6c7d;0c1d2e3f4a5b6c7d;pr:invalid,ot=rv:a1b2c3d4e5f6a7;th:8',
             expectedTracestate: (t, s) => `in=${t};${s};pr:4;ty:1,ot=rv:a1b2c3d4e5f6a7;th:8`,
-            expectedSm: { s: 1, th: THRESHOLD_50, p: 4 }
+            expectedSm: { s: 1, th: Number(THRESHOLD_50), p: 4 }
           }));
       });
 
@@ -709,7 +709,7 @@ module.exports = function () {
               expect(spans).to.have.lengthOf(1);
               return spans[0];
             });
-            expect(span.sm).to.deep.equal({ s: 1, th: THRESHOLD_50, p: 4 });
+            expect(span.sm).to.deep.equal({ s: 1, th: Number(THRESHOLD_50), p: 4 });
           });
         }
       );

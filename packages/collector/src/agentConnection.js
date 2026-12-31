@@ -8,6 +8,7 @@
 const { util, uninstrumentedHttp, uninstrumentedFs: fs } = require('@instana/core');
 const pathUtil = require('path');
 const circularReferenceRemover = require('./util/removeCircular');
+const { numberifySerialized } = require('./util/spanThreshold');
 const agentOpts = require('./agent/opts');
 const cmdline = require('./cmdline');
 
@@ -541,7 +542,7 @@ exports.sendTracingMetricsToAgent = function sendTracingMetricsToAgent(tracingMe
 function sendData({ path, data, cb, ignore404 = false, port }) {
   cb = util.atMostOnce(`callback for sendData: ${path}`, cb);
 
-  const payloadAsString = JSON.stringify(data, circularReferenceRemover());
+  const payloadAsString = numberifySerialized(JSON.stringify(data, circularReferenceRemover()));
   if (typeof logger.trace === 'function') {
     logger.trace(`Sending data to ${path}.`);
   } else {
