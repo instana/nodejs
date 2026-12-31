@@ -214,5 +214,45 @@
   {
     "cve": "CVE-2026-127109",
     "alwaysOmit": true
+  },
+  {
+    "cve": "CVE-2026-162102",
+    "alwaysOmit": true
+  },
+  {
+    "cve": "CVE-2026-161970",
+    "alwaysOmit": true
+  },
+  {
+    "cve": "CVE-2026-162100",
+    "alwaysOmit": true
+  },
+  {
+    "cve": "CVE-2026-162095",
+    "alwaysOmit": true
+  },
+  {
+    "cve": "CVE-2026-161993",
+    "alwaysOmit": true
+  },
+  {
+    "cve": "CVE-2026-162099",
+    "alwaysOmit": true
+  },
+  {
+    "cve": "CVE-2026-162097",
+    "alwaysOmit": true
+  },
+  {
+    "cve": "CVE-2026-162093",
+    "alwaysOmit": true
+  },
+  {
+    "cve": "CVE-2026-162101",
+    "alwaysOmit": true
+  },
+  {
+    "cve": "CVE-2026-162021",
+    "alwaysOmit": true
   }
 ]
