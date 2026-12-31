@@ -38,7 +38,12 @@ function getInstanaVersion() {
   try {
     return execSync('npm view @instana/collector version', { encoding: 'utf8' }).trim();
   } catch (_) {
-    return null;
+    try {
+      const collectorPkg = path.join(rootDir, 'packages', 'collector', 'package.json');
+      return JSON.parse(fs.readFileSync(collectorPkg, 'utf8')).version;
+    } catch (e) {
+      return null;
+    }
   }
 }
 
@@ -134,13 +139,20 @@ function removeOldLockFiles(testDir, keepVersions) {
     });
 }
 
-function generateLockFileFromTemplate(templatePath, instanaVersion) {
-  const testDir = path.dirname(templatePath);
+function generateLockFileFromTemplate(testDir, instanaVersion) {
   const safeName = path.relative(collectorTestDir, testDir).replace(/[/@]/g, '-');
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `instana-lock-tpl-${safeName}-`));
 
   try {
-    const tpl = JSON.parse(fs.readFileSync(templatePath, 'utf8'));
+    const templatePath = path.join(testDir, 'package.json.template');
+    const pkgJsonPath = path.join(testDir, 'package.json');
+    let tpl = {};
+    if (fs.existsSync(templatePath)) {
+      tpl = JSON.parse(fs.readFileSync(templatePath, 'utf8'));
+    } else if (fs.existsSync(pkgJsonPath)) {
+      tpl = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
+    }
+
     const dependencies = {};
     ['dependencies', 'devDependencies', 'optionalDependencies'].forEach(section => {
       if (!tpl[section]) return;
@@ -167,7 +179,7 @@ function generateLockFileFromTemplate(templatePath, instanaVersion) {
 
     fs.writeFileSync(path.join(tmpDir, 'package.json'), `${JSON.stringify(pkgJson, null, 2)}\n`);
 
-    console.log(`  Generating lock file for template ${path.relative(rootDir, templatePath)}...`);
+    console.log(`  Generating lock file for template ${path.relative(rootDir, testDir)}...`);
     execSync('npm install --package-lock-only --no-audit --no-progress', {
       cwd: tmpDir,
       stdio: 'inherit',
@@ -176,7 +188,7 @@ function generateLockFileFromTemplate(templatePath, instanaVersion) {
 
     const lockSrc = path.join(tmpDir, 'package-lock.json');
     if (!fs.existsSync(lockSrc)) {
-      console.warn(`  WARNING: no package-lock.json generated for ${templatePath}`);
+      console.warn(`  WARNING: no package-lock.json generated for ${testDir}`);
       return;
     }
 
@@ -201,8 +213,20 @@ function findTemplateDirs(baseDir) {
       .forEach(e => {
         search(path.join(dir, e.name));
       });
-    const tpl = path.join(dir, 'package.json.template');
-    if (fs.existsSync(tpl)) results.push(tpl);
+
+    const hasPkgJsonTpl = fs.existsSync(path.join(dir, 'package.json.template'));
+    const hasLockTpl = fs.existsSync(path.join(dir, 'package-lock.json.template'));
+    const hasTestBase = fs.existsSync(path.join(dir, 'test_base.js'));
+
+    if (hasPkgJsonTpl || hasLockTpl || hasTestBase) {
+      const hasVersionedLocksOnly =
+        !hasPkgJsonTpl &&
+        !hasLockTpl &&
+        entries.some(e => e.isFile() && e.name.startsWith('package-lock.json.v'));
+      if (!hasVersionedLocksOnly && !results.includes(dir)) {
+        results.push(dir);
+      }
+    }
   }
   search(baseDir);
   return results;
@@ -241,9 +265,15 @@ function main() {
 
   if (!currencyFilter && !versionFilter) {
     console.log('\n[templates]');
-    findTemplateDirs(collectorTestDir).forEach(tpl => {
-      if (testFolderFilter && !tpl.includes(testFolderFilter)) return;
-      generateLockFileFromTemplate(tpl, instanaVersion);
+    findTemplateDirs(collectorTestDir).forEach(testDir => {
+      if (
+        testFolderFilter &&
+        !testDir.includes(testFolderFilter) &&
+        !path.relative(rootDir, testDir).includes(testFolderFilter)
+      ) {
+        return;
+      }
+      generateLockFileFromTemplate(testDir, instanaVersion);
     });
   }
 }
