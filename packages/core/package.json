@@ -82,6 +82,6 @@
   "overrides": {
     "debug": "^4.4.3",
     "fast-uri": "^4.2.3",
-    "js-yaml": "^4.3.2"
+    "js-yaml": "^4.3.3"
   }
 }
