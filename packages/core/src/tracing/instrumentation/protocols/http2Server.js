@@ -10,6 +10,7 @@ const shimmer = require('../../shimmer');
 
 const cls = require('../../cls');
 const constants = require('../../constants');
+const { HTTP_SERVER_SPAN_NAME } = require('../../spanNameMapper');
 const {
   getExtraHeadersFromNormalizedObjectLiteral,
   mergeExtraHeadersCaseInsensitive
@@ -22,7 +23,7 @@ const tracingUtil = require('../../tracingUtil');
 let extraHttpHeadersToCapture;
 let isActive = false;
 
-exports.spanName = 'node.http.server';
+exports.spanName = HTTP_SERVER_SPAN_NAME;
 
 const sentHeadersS = 'Symbol(sent-headers)';
 const HTTP2_HEADER_AUTHORITY = http2.constants.HTTP2_HEADER_AUTHORITY;
@@ -98,7 +99,7 @@ function shimEmit(realEmit) {
         cls.setBaggage(w3cBaggage);
       }
 
-      if (cls.tracingSuppressed()) {
+      if (cls.tracingSuppressedOrUnsampled()) {
         // We still need to forward X-INSTANA-L and the W3C trace context; this happens in exit instrumentations
         // (like httpClient.js).
         return realEmit.apply(originalThis, originalArgs);

@@ -69,6 +69,11 @@ function storeReducedSpan(context, key, span) {
       k: span.k
     };
 
+    // Also keep the sampling metadata, so deferred exit spans can report the same span.sm, if present.
+    if (span.sm) {
+      context[reducedSpanKey].sm = span.sm;
+    }
+
     // Also keep captured GraphQL destination (host & port) for subscription updates, if present.
     const gqd = span.gqd;
     if (gqd) {

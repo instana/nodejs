@@ -929,11 +929,11 @@ tasks:
           # collect test files
           TEST_FILES=$(cd packages/collector && find \
             test/integration/misc/restore_context \
+            test/integration/misc/sampling \
             test/integration/misc/sdk \
             test/integration/misc/secrets \
             test/integration/misc/specification_compliance \
             test/integration/misc/stack_trace \
-            test/integration/misc/too_late \
             -name '*.test.js' \
             -not -path '*/node_modules/*' \
             | sort | tr '\n' ' ')
@@ -1130,6 +1130,7 @@ tasks:
 
           # collect test files
           TEST_FILES=$(cd packages/collector && find \
+            test/integration/misc/too_late \
             test/integration/misc/tracing_metrics \
             test/integration/misc/typescript \
             test/integration/misc/uncaught \

@@ -493,6 +493,84 @@ describe('tracing/w3c-trace-context parser', () => {
         const parsed = parse(validTraceParent, traceState);
         expect(parsed.instanaTraceId).to.equal('aaaaaaaaaaaaaaaa');
         expect(parsed.instanaParentId).to.equal('bbbbbbbbbbbbbbbb');
+        expect(parsed.instanaPrecision).to.not.exist;
+        expect(parsed.instanaSamplingType).to.not.exist;
+      });
+
+      it('should parse the sampling precision (pr) and type (ty) from the in key-value pair', () => {
+        const traceState = `foo=bar,${constants.w3cInstana}=aaaaaaaaaaaaaaaa;bbbbbbbbbbbbbbbb;pr:6;ty:1,bar=baz`;
+        const parsed = parse(validTraceParent, traceState);
+        expect(parsed.instanaTraceId).to.equal('aaaaaaaaaaaaaaaa');
+        expect(parsed.instanaParentId).to.equal('bbbbbbbbbbbbbbbb');
+        expect(parsed.instanaPrecision).to.equal(6);
+        expect(parsed.instanaSamplingType).to.equal(1);
+      });
+
+      it('should parse pr and ty independent of their order and ignore fields with other names', () => {
+        const traceState = `${constants.w3cInstana}=aaaaaaaaaaaaaaaa;bbbbbbbbbbbbbbbb;ty:1;x:7;pr:14`;
+        const parsed = parse(validTraceParent, traceState);
+        expect(parsed.instanaPrecision).to.equal(14);
+        expect(parsed.instanaSamplingType).to.equal(1);
+      });
+
+      describe('corrupted sampling details', () => {
+        const ids = `${constants.w3cInstana}=aaaaaaaaaaaaaaaa;bbbbbbbbbbbbbbbb`;
+
+        [
+          ['an invalid pr', 'pr:invalid'],
+          ['an invalid pr with a valid ty', 'pr:invalid;ty:1'],
+          ['a pr with too many digits', 'pr:123;ty:1'],
+          ['a valid pr with an invalid ty', 'pr:4;ty:abc'],
+          ['a valid pr with an empty ty', 'pr:4;ty:'],
+          ['an invalid field among valid ones', 'ty:1;pr:abc;pr:14'],
+          ['a ty without pr', 'ty:1'],
+          ['a pr without ty', 'pr:4']
+        ].forEach(([title, sampling]) => {
+          it(`should treat both pr and ty as missing for ${title}`, () => {
+            const parsed = parse(validTraceParent, `${ids};${sampling}`);
+            expect(parsed.instanaTraceId).to.equal('aaaaaaaaaaaaaaaa');
+            expect(parsed.instanaParentId).to.equal('bbbbbbbbbbbbbbbb');
+            expect(parsed.instanaPrecision).to.not.exist;
+            expect(parsed.instanaSamplingType).to.not.exist;
+          });
+        });
+
+        it('should not forward corrupted sampling details', () => {
+          const parsed = parse(validTraceParent, `${ids};pr:invalid;ty:1,rojo=00f067aa0ba902b7`);
+          expect(parsed.renderTraceState()).to.equal(`${ids},rojo=00f067aa0ba902b7`);
+        });
+      });
+
+      it('should accept a ty with more than one digit', () => {
+        const ids = `${constants.w3cInstana}=aaaaaaaaaaaaaaaa;bbbbbbbbbbbbbbbb`;
+        expect(parse(validTraceParent, `${ids};pr:4;ty:123`).instanaSamplingType).to.equal(123);
+      });
+
+      it('should not have pr and ty if only the ids are present', () => {
+        const parsed = parse(validTraceParent, `${constants.w3cInstana}=${instanaNarrowValue}`);
+        expect(parsed.instanaPrecision).to.not.exist;
+        expect(parsed.instanaSamplingType).to.not.exist;
+      });
+    });
+
+    describe('with an ot key-value pair', () => {
+      it('should find the threshold in the head, in the tail and when other fields are present', () => {
+        const instana = `${constants.w3cInstana}=${instanaNarrowValue}`;
+        expect(parse(validTraceParent, `ot=th:8000,${instana}`).getOtelThreshold()).to.equal('8000');
+        expect(parse(validTraceParent, `${instana},ot=th:c`).getOtelThreshold()).to.equal('c');
+        expect(parse(validTraceParent, 'foo=bar,ot=rv:55555555555555;th:e666').getOtelThreshold()).to.equal('e666');
+      });
+
+      it('should have no threshold without an ot key-value pair or with a malformed threshold', () => {
+        expect(parse(validTraceParent, 'foo=bar').getOtelThreshold()).to.not.exist;
+        expect(parse(validTraceParent, 'ot=rv:55555555555555').getOtelThreshold()).to.not.exist;
+        expect(parse(validTraceParent, 'ot=th:').getOtelThreshold()).to.not.exist;
+        expect(parse(validTraceParent, 'ot=th:xyz').getOtelThreshold()).to.not.exist;
+        expect(parse(validTraceParent, 'ot=th:123456789abcdef').getOtelThreshold()).to.not.exist;
+      });
+
+      it('should not mistake a foreign key that merely ends with ot for the ot key', () => {
+        expect(parse(validTraceParent, 'robot=th:8000').getOtelThreshold()).to.not.exist;
       });
     });
   });

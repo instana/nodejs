@@ -98,6 +98,7 @@ let currentConfig;
  * @property {otlpExporterOptions} [otlp]
  * @property {string} [captureLogLevel]
  * @property {DbBindVariablesConfig} [dbBindVariables]
+ * @property {import('./types').SamplingConfig} [sampling]
  */
 
 /**
@@ -459,6 +460,7 @@ function normalizeTracingConfig({ userConfig = {}, defaultConfig = {}, finalConf
   normalizeDisableServerTiming({ userConfig, defaultConfig, finalConfig });
   normalizeOtlpExporter({ userConfig, defaultConfig, finalConfig });
   normalizeLogLevelCapture({ userConfig, defaultConfig, finalConfig });
+  normalizeTracingSampling({ userConfig, defaultConfig, finalConfig });
 }
 
 /**
@@ -1668,6 +1670,57 @@ function normalizeOtlpHeaders({ inCodeOtlpConfig, defaultConfig, finalConfig }) 
     value,
     sensitive: true,
     envVarName: 'OTEL_EXPORTER_OTLP_HEADERS'
+  });
+}
+
+/**
+ * @param {{ userConfig?: InstanaConfig|null, defaultConfig?: InstanaConfig, finalConfig?: InstanaConfig }} [options]
+ */
+function normalizeTracingSampling({ userConfig = {}, finalConfig = {} } = {}) {
+  const userSampling = userConfig.tracing?.sampling;
+
+  if (!userSampling || typeof userSampling !== 'object') {
+    return;
+  }
+
+  const normalized = normalizers.sampling.normalize(userSampling);
+
+  // need to overrite this because final config can have raw values assigned before normalization
+  finalConfig.tracing.sampling = normalized;
+
+  if (!normalized) {
+    return;
+  }
+
+  if (normalized.rate !== undefined) {
+    configStore.set('config.tracing.sampling.rate', { source: CONFIG_SOURCES.INCODE });
+    util.log({
+      configPath: 'config.tracing.sampling.rate',
+      source: CONFIG_SOURCES.INCODE,
+      value: normalized.rate
+    });
+  }
+
+  // Type and precision use the default values since customers cannot configure them, so they are logged as DEFAULT.
+  // The threshold is derived from the configured sampling rate, so it is logged as an INCODE configuration.
+  configStore.set('config.tracing.sampling.type', { source: CONFIG_SOURCES.DEFAULT });
+  configStore.set('config.tracing.sampling.precision', { source: CONFIG_SOURCES.DEFAULT });
+  configStore.set('config.tracing.sampling.threshold', { source: CONFIG_SOURCES.INCODE });
+
+  util.log({
+    configPath: 'config.tracing.sampling.type',
+    source: CONFIG_SOURCES.DEFAULT,
+    value: normalized.type
+  });
+  util.log({
+    configPath: 'config.tracing.sampling.precision',
+    source: CONFIG_SOURCES.DEFAULT,
+    value: normalized.precision
+  });
+  util.log({
+    configPath: 'config.tracing.sampling.threshold',
+    source: CONFIG_SOURCES.INCODE,
+    value: normalized.threshold
   });
 }
 
