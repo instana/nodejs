@@ -49,6 +49,7 @@ tasks:
           GIT_COMMIT="$(get_env commit-id "${COMMIT_SHA:-}")"
           if [ -z "$GIT_COMMIT" ]; then GIT_COMMIT="$(load_repo app-repo commit 2>/dev/null || true)"; fi
           PIPELINE_RUN_URL="$(get_env PIPELINE_RUN_URL "")"
+          PIPELINE_RUN_URL="$(echo "$PIPELINE_RUN_URL" | sed 's|\(/runs/[0-9a-f-]*\).*|\1|')"
           REPO="instana/nodejs"
 
           if [ -z "$GH_TOKEN" ] || [ -z "$GIT_COMMIT" ]; then
