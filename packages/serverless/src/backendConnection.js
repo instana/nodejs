@@ -9,6 +9,7 @@
 const environmentUtil = require('./environment');
 const uninstrumented = require('./uninstrumentedHttp');
 const constants = require('./constants');
+const spanThreshold = require('./spanThreshold');
 const layerExtensionHostname = 'localhost';
 const layerExtensionPort = process.env.INSTANA_LAYER_EXTENSION_PORT
   ? Number(process.env.INSTANA_LAYER_EXTENSION_PORT)
@@ -250,7 +251,7 @@ function sendToUrl({ target, payload, callback, requestId }) {
 
   const isHttps = url.protocol === 'https:';
   const transport = isHttps ? uninstrumented.https : uninstrumented.http;
-  const serializedPayload = JSON.stringify(payload);
+  const serializedPayload = spanThreshold.numberifySerialized(JSON.stringify(payload));
 
   logger.debug(`[${requestId}] Sending data directly to ${url.hostname}${url.pathname}.`);
 
@@ -465,7 +466,7 @@ function send({ resourcePath, payload, finalLambdaRequest, callback, tries, requ
       : environmentUtil.getBackendPath() + resourcePath;
 
   // serialize the payload object
-  const serializedPayload = JSON.stringify(payload);
+  const serializedPayload = spanThreshold.numberifySerialized(JSON.stringify(payload));
 
   const reqOptions = {
     hostname: options.useLambdaExtension ? layerExtensionHostname : environmentUtil.getBackendHost(),
