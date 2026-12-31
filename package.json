@@ -129,7 +129,7 @@
     "get-caller-file": "2.0.5",
     "graphql-tag": "2.12.6",
     "husky": "7.0.4",
-    "js-yaml": "4.3.2",
+    "js-yaml": "4.3.3",
     "koa-bodyparser": "4.4.1",
     "koa-morgan": "1.0.1",
     "lerna": "8.2.4",
@@ -209,7 +209,7 @@
     "http-cache-semantics": "4.3.0",
     "immutable": "5.1.8",
     "ip-address": "10.7.4",
-    "js-yaml": "4.3.2",
+    "js-yaml": "4.3.3",
     "lerna": {
       "@octokit/plugin-paginate-rest": "9.2.2",
       "@octokit/request": "8.4.1",
