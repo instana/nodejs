@@ -5,7 +5,7 @@
 'use strict';
 
 const expect = require('chai').expect;
-const spanThreshold = require('../../src/util/spanThreshold');
+const spanThreshold = require('@_local/collector/src/util/spanThreshold');
 
 describe('util/spanThreshold', () => {
   it('writes span.sm.th as a number with the exact digits', () => {
