@@ -13,6 +13,7 @@ const cls = require('../../cls');
 
 let logger;
 let isActive = false;
+let rootSelectionSetChannel;
 
 const queryOperationType = 'query';
 const mutationOperationType = 'mutation';
@@ -43,6 +44,77 @@ function instrumentGraphQL(graphqlExports) {
 
   if (harness && typeof harness.execute === 'function' && !harness.execute.__wrapped) {
     instrumentExecute(harness);
+    subscribeToRootSelectionSetChannel();
+  }
+}
+
+// graphql >= v17 only: Apollo Server 6 does not call `execute`. It calls `experimentalExecuteRootSelectionSet`, which
+// is imported as an ESM binding and can neither be wrapped nor reached via the harness. GraphQL.js publishes the
+// `graphql:execute:rootSelectionSet` tracing channel for it, which we use instead.
+function subscribeToRootSelectionSetChannel() {
+  if (rootSelectionSetChannel) {
+    return;
+  }
+
+  let diagnosticsChannel;
+  try {
+    // eslint-disable-next-line global-require
+    diagnosticsChannel = require('diagnostics_channel');
+  } catch (e) {
+    return;
+  }
+  if (typeof diagnosticsChannel.tracingChannel !== 'function') {
+    return;
+  }
+
+  // Keep a reference, diagnostics channels are only weakly held.
+  rootSelectionSetChannel = diagnosticsChannel.tracingChannel('graphql:execute:rootSelectionSet');
+
+  // The tracing channel runs the execution inside `store.run(context, fn)`. We use this to start the span and to run
+  // the execution inside the cls context of that span. The store is not a real AsyncLocalStorage.
+  rootSelectionSetChannel.start.bindStore({ run: runRootSelectionSetInSpan }, ctx => ctx);
+  rootSelectionSetChannel.end.subscribe(ctx => {
+    if (ctx.error || 'result' in ctx) {
+      finishRootSelectionSetSpan(ctx);
+    }
+  });
+  rootSelectionSetChannel.asyncEnd.subscribe(finishRootSelectionSetSpan);
+}
+
+function runRootSelectionSetInSpan(ctx, fn) {
+  if (!isActive || cls.tracingSuppressedOrUnsampled()) {
+    return fn();
+  }
+
+  const currentSpan = cls.getCurrentSpan(true);
+  if (currentSpan && currentSpan.n === 'graphql.server') {
+    // Already traced by the instrumented `execute`, which also runs through this channel.
+    return fn();
+  }
+
+  const operationDefinition = ctx.operation;
+  if (!operationDefinition || operationDefinition.operation === subscriptionOperationType) {
+    return fn();
+  }
+
+  return runWithGraphQLEntrySpan(runRootSelectionSetInSpan, operationDefinition, ctx.operationName, span => {
+    ctx.instanaSpan = span;
+    return fn();
+  });
+}
+
+function finishRootSelectionSetSpan(ctx) {
+  const span = ctx.instanaSpan;
+  if (!span || ctx.instanaSpanFinished) {
+    return;
+  }
+  ctx.instanaSpanFinished = true;
+
+  if (ctx.error) {
+    finishWithException(span, ctx.error);
+  } else {
+    // An incremental delivery result carries the errors of the initial payload in `initialResult`.
+    finishSpan(span, (ctx.result && ctx.result.initialResult) || ctx.result);
   }
 }
 
@@ -113,6 +185,12 @@ function traceQueryOrMutation(
   operationDefinition,
   operationName
 ) {
+  return runWithGraphQLEntrySpan(stackTraceRef, operationDefinition, operationName, span =>
+    runOriginalAndFinish(originalFunction, originalThis, originalArgs, span)
+  );
+}
+
+function runWithGraphQLEntrySpan(stackTraceRef, operationDefinition, operationName, fn) {
   const activeEntrySpan = cls.getCurrentSpan(true);
   let span;
   if (activeEntrySpan && activeEntrySpan.k === constants.ENTRY && activeEntrySpan.n !== 'graphql.server') {
@@ -168,7 +246,7 @@ function traceQueryOrMutation(
     };
     addFieldsAndArguments(span, operationDefinition);
 
-    return runOriginalAndFinish(originalFunction, originalThis, originalArgs, span);
+    return fn(span);
   });
 }
 
